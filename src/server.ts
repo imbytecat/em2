@@ -2,21 +2,16 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
+import { env } from "./config/env";
+import { APP_NAME, APP_VERSION } from "./config/constants";
 import {
   autoLogin,
   loadSession,
   isSessionAlive,
   apiGet,
   apiPost,
-  type EM2Session,
-} from "./em2-client";
-
-const EM2_BASE_URL = process.env.EM2_BASE_URL || "https://ittcwx.gass.ac.cn:28443";
-const EM2_USERNAME = process.env.EM2_USERNAME || "";
-const EM2_PASSWORD = process.env.EM2_PASSWORD || "";
-const CJY_USER = process.env.CJY_USER || "";
-const CJY_PASS = process.env.CJY_PASS || "";
-const CJY_SOFTID = process.env.CJY_SOFTID || "";
+} from "./lib/em2-client";
+import type { EM2Session } from "./types";
 
 let currentSession: EM2Session | null = loadSession();
 
@@ -26,12 +21,15 @@ async function ensureLoggedIn(): Promise<{ session: EM2Session } | { error: stri
   }
   currentSession = null;
 
-  if (!EM2_USERNAME || !EM2_PASSWORD)
-    return { error: "未配置 EM2_USERNAME / EM2_PASSWORD 环境变量。" };
-  if (!CJY_USER || !CJY_PASS || !CJY_SOFTID)
-    return { error: "未配置 CJY_USER / CJY_PASS / CJY_SOFTID 环境变量（超级鹰验证码服务）。" };
+  const result = await autoLogin(
+    env.EM2_BASE_URL,
+    env.EM2_USERNAME,
+    env.EM2_PASSWORD,
+    env.CJY_USER,
+    env.CJY_PASS,
+    env.CJY_SOFTID,
+  );
 
-  const result = await autoLogin(EM2_BASE_URL, EM2_USERNAME, EM2_PASSWORD, CJY_USER, CJY_PASS, CJY_SOFTID);
   if (result.success && result.session) {
     currentSession = result.session;
     return { session: currentSession };
@@ -43,7 +41,7 @@ function errorResult(msg: string) {
   return { content: [{ type: "text" as const, text: msg }], isError: true };
 }
 
-const server = new McpServer({ name: "auto-em2", version: "0.1.0" });
+const server = new McpServer({ name: APP_NAME, version: APP_VERSION });
 
 server.tool(
   "em2_login",
@@ -62,7 +60,7 @@ server.tool(
     } catch (error) {
       return errorResult(`登录异常: ${error instanceof Error ? error.message : String(error)}`);
     }
-  }
+  },
 );
 
 server.tool(
@@ -80,7 +78,7 @@ server.tool(
 
       const result = method === "GET"
         ? await apiGet(r.session, path)
-        : await apiPost(r.session, path, data || {});
+        : await apiPost(r.session, path, data ?? {});
 
       return {
         content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }],
@@ -88,7 +86,7 @@ server.tool(
     } catch (error) {
       return errorResult(`API 请求失败: ${error instanceof Error ? error.message : String(error)}`);
     }
-  }
+  },
 );
 
 const transport = new StdioServerTransport();

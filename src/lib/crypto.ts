@@ -1,6 +1,6 @@
-// Reproduces the frontend JSEncrypt RSA-PKCS1-v1_5 encryption from login.html doEncrypt()
 import forge from "node-forge";
 
+// RSA public key extracted from EM2 login.html doEncrypt()
 const EM2_PUBLIC_KEY =
   "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAxcSr8fFG0HGVmwgswivc" +
   "0MN8T0IftweckM/f3C9KlgS0WKh1xoMVhJpIb/FClp91uhAcM7PMQgKC6Mzyx4wh" +
