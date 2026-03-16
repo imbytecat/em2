@@ -15,7 +15,19 @@ export class SessionExpiredError extends Error {
 
 const AUTH_ERROR_CODE = '7001'
 
-function throwIfAuthError(data: unknown): void {
+async function requestWithAuth(
+  session: EM2Session,
+  path: string,
+  options?: Record<string, unknown>,
+): Promise<unknown> {
+  const api = createEM2Fetch(session)
+  const res = await api.raw(path, options)
+
+  if (res.status === 302 || res.status === 401 || res.status === 403) {
+    throw new SessionExpiredError()
+  }
+
+  const data = res._data
   if (data == null || data === '') {
     throw new SessionExpiredError()
   }
@@ -26,6 +38,8 @@ function throwIfAuthError(data: unknown): void {
   ) {
     throw new SessionExpiredError()
   }
+
+  return data
 }
 
 interface PersistedSession {
@@ -64,7 +78,7 @@ function saveSession(session: EM2Session): void {
 export async function isSessionAlive(session: EM2Session): Promise<boolean> {
   try {
     const api = createEM2Fetch(session)
-    const res = await api.raw('/user/currentuser', { retry: 0 })
+    const res = await api.raw('/user/currentuser')
     return res.ok
   } catch {
     return false
@@ -166,12 +180,9 @@ export async function apiGet(
   session: EM2Session,
   path: string,
 ): Promise<unknown> {
-  const api = createEM2Fetch(session)
-  const data = await api(path, {
+  return requestWithAuth(session, path, {
     headers: { Accept: 'application/json' },
   })
-  throwIfAuthError(data)
-  return data
 }
 
 export async function apiPost(
@@ -179,8 +190,7 @@ export async function apiPost(
   path: string,
   data: Record<string, string>,
 ): Promise<unknown> {
-  const api = createEM2Fetch(session)
-  const result = await api(path, {
+  return requestWithAuth(session, path, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/x-www-form-urlencoded',
@@ -188,8 +198,6 @@ export async function apiPost(
     },
     body: new URLSearchParams(data).toString(),
   })
-  throwIfAuthError(result)
-  return result
 }
 
 export async function apiJsonPost(
@@ -197,8 +205,7 @@ export async function apiJsonPost(
   path: string,
   data: unknown,
 ): Promise<unknown> {
-  const api = createEM2Fetch(session)
-  const result = await api(path, {
+  return requestWithAuth(session, path, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -206,8 +213,6 @@ export async function apiJsonPost(
     },
     body: JSON.stringify(data),
   })
-  throwIfAuthError(result)
-  return result
 }
 
 export async function apiPut(
@@ -216,8 +221,7 @@ export async function apiPut(
   id: string,
   data: unknown,
 ): Promise<unknown> {
-  const api = createEM2Fetch(session)
-  const result = await api(`${path}/${id}`, {
+  return requestWithAuth(session, `${path}/${id}`, {
     method: 'PUT',
     headers: {
       'Content-Type': 'application/json',
@@ -225,8 +229,6 @@ export async function apiPut(
     },
     body: JSON.stringify(data),
   })
-  throwIfAuthError(result)
-  return result
 }
 
 export async function apiPutWithParams(
@@ -234,14 +236,11 @@ export async function apiPutWithParams(
   path: string,
   params: Record<string, string>,
 ): Promise<unknown> {
-  const api = createEM2Fetch(session)
   const qs = new URLSearchParams(params).toString()
-  const result = await api(`${path}?${qs}`, {
+  return requestWithAuth(session, `${path}?${qs}`, {
     method: 'PUT',
     headers: { Accept: 'application/json' },
   })
-  throwIfAuthError(result)
-  return result
 }
 
 export async function apiDelete(
@@ -249,27 +248,19 @@ export async function apiDelete(
   path: string,
   ids: string[],
 ): Promise<unknown> {
-  const api = createEM2Fetch(session)
-  const result = await api(`${path}/${ids.join(',')}`, {
+  return requestWithAuth(session, `${path}/${ids.join(',')}`, {
     method: 'DELETE',
     headers: { Accept: 'application/json' },
   })
-  throwIfAuthError(result)
-  return result
 }
 
 async function getRootOrganId(
   session: EM2Session,
   username: string,
 ): Promise<string> {
-  try {
-    const api = createEM2Fetch(session)
-    const data = await api<{ rootOrgan?: { id: string; name: string } }>(
-      `/common/login/get/companys/${username}`,
-    )
-    return data.rootOrgan?.id ?? ''
-  } catch (error) {
-    console.error('Failed to get root organ ID:', error)
-    return ''
-  }
+  const api = createEM2Fetch(session)
+  const data = await api<{ rootOrgan?: { id: string; name: string } }>(
+    `/common/login/get/companys/${username}`,
+  )
+  return data.rootOrgan?.id ?? ''
 }
