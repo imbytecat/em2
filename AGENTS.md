@@ -21,7 +21,7 @@ bun install
 bun run dev
 
 # Run server once (no watch)
-bun src/server.ts
+bun src/cli.ts
 
 # Build standalone binary
 bun run build
@@ -39,7 +39,7 @@ bun test
 bun test crypto
 
 # Single test file by exact path
-bun test src/__tests__/week-report.test.ts
+bun test tests/em2/week-report/service.test.ts
 
 # Specific test case(s)
 bun test --test-name-pattern "base64"
@@ -52,19 +52,44 @@ Important:
 ## Repository Layout
 ```text
 src/
-  server.ts
-  config.ts
-  types.ts
-  lib/
-    em2-client.ts
-    week-report.ts
-    http.ts
-    crypto.ts
-    captcha.ts
-  __tests__/
-    crypto.test.ts
-    env.test.ts
-    week-report.test.ts
+  cli.ts
+  app/
+    result.ts
+    server.ts
+    session.ts
+  domains/
+    em2/
+      auth/
+        captcha.ts
+        client.ts
+        crypto.ts
+        http.ts
+        session-store.ts
+      week-report/
+        domain.ts
+        service.ts
+  shared/
+    config/
+      app.ts
+      env.ts
+      runtime.ts
+    mcp/
+      result.ts
+    types/
+      em2.ts
+  tools/
+    em2/
+      login.ts
+      week-report.ts
+tests/
+  em2/
+    auth/
+      crypto.test.ts
+    week-report/
+      service.test.ts
+  shared/
+    config/
+      env.test.ts
 ```
 
 ## Code Style
@@ -79,7 +104,7 @@ src/
 ### Imports
 - External imports first, then internal.
 - Prefer `import type { ... }` for type-only imports.
-- Prefer alias imports where available (`@/config`, `@/types`, `@/lib/...`).
+- Prefer alias imports where available (`@/app/...`, `@/domains/...`, `@/shared/...`, `@/tools/...`).
 - Avoid wildcard imports.
 
 ### Naming
@@ -95,7 +120,7 @@ src/
   - `noImplicitOverride: true`
   - `verbatimModuleSyntax: true`
 - Do not introduce `any`; use `unknown` and narrow.
-- Keep shared interfaces in `src/types.ts`.
+- Keep shared EM2 interfaces in `src/shared/types/em2.ts`; prefer domain-local types when a type is not cross-domain.
 - Use typed `ofetch` generics when response shape is known.
 
 ### Error Handling
@@ -106,19 +131,20 @@ src/
 - Do not silently swallow business-critical errors.
 
 ### Environment and Config
-- Read runtime vars through `env` from `src/config.ts`.
-- Add new env vars in `createEnv` schema in `src/config.ts`.
+- Read runtime vars through `env` from `src/shared/config/runtime.ts`.
+- Add new env vars in the `createEnv` schema in `src/shared/config/env.ts`.
 - Avoid direct `process.env` use outside config bootstrap.
-- Reuse exported constants (`APP_NAME`, `USER_AGENT`, `paths`).
+- Reuse exported constants from `src/shared/config/app.ts` (`APP_NAME`, `USER_AGENT`, `paths`).
 
 ### HTTP and Session
-- For EM2 APIs, use `createEM2Fetch(session)` from `src/lib/http.ts`.
+- For EM2 APIs, use `createEM2Fetch(session)` from `src/domains/em2/auth/http.ts`.
 - Do not replace EM2 calls with raw `fetch`.
 - Cookie state is updated via interceptors into `session.cookies`.
 - Use `.raw()` when status/headers are required.
 
 ### MCP Server Patterns
-- `src/server.ts` uses `StdioServerTransport`; keep this unless transport is intentionally changed.
+- `src/cli.ts` uses `StdioServerTransport`; keep this unless transport is intentionally changed.
+- `src/app/server.ts` should stay a thin MCP assembly layer.
 - New tools should:
   - validate input with `zod`
   - use `withSession(...)` for auth-protected calls
@@ -126,7 +152,7 @@ src/
 
 ## Testing Guidance
 - Framework: `bun:test`.
-- Test files: `src/__tests__/*.test.ts`.
+- Test files: `tests/**/*.test.ts`.
 - Keep tests deterministic (no live network dependencies).
 - For env tests, build isolated `createEnv(...)` inputs.
 - Prefer table-driven tests for date/logic helpers.
@@ -138,7 +164,7 @@ For code changes, run at minimum:
 3. `bun test`
 
 If scope is narrow, run focused tests first:
-- `bun test src/__tests__/crypto.test.ts`
+- `bun test tests/em2/auth/crypto.test.ts`
 - `bun test --test-name-pattern "env validation"`
 
 ## Cursor/Copilot Rules
@@ -153,4 +179,4 @@ If these files are added later, treat them as higher-priority supplements to thi
 - Do not reintroduce `bun run start`; it does not exist.
 - Do not claim build/lint are missing; `build` and `check` exist.
 - Importing runtime `env` triggers validation; avoid in tests unless intentional.
-- Changes in `src/lib/em2-client.ts` or `src/lib/http.ts` can break session persistence; test carefully.
+- Changes in `src/domains/em2/auth/client.ts` or `src/domains/em2/auth/http.ts` can break session persistence; test carefully.
