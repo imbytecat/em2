@@ -1,11 +1,43 @@
-import { MAX_LOGIN_RETRIES } from '../config/constants'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { MAX_LOGIN_RETRIES, paths } from '../config'
 import type { EM2Session, LoginResult } from '../types'
 import { solveCaptcha } from './captcha'
 import { encryptPassword } from './crypto'
 import { createEM2Fetch } from './http'
-import { saveSession } from './session'
 
-export { loadSession } from './session'
+interface PersistedSession {
+  baseUrl: string
+  cookies: Record<string, string>
+  username?: string
+}
+
+const SESSION_FILE = join(paths.data, 'session.json')
+
+export function loadSession(): EM2Session | null {
+  try {
+    const raw = readFileSync(SESSION_FILE, 'utf-8')
+    const persisted: PersistedSession = JSON.parse(raw)
+    return {
+      baseUrl: persisted.baseUrl,
+      cookies: new Map(Object.entries(persisted.cookies)),
+      loggedIn: true,
+      username: persisted.username,
+    }
+  } catch {
+    return null
+  }
+}
+
+function saveSession(session: EM2Session): void {
+  const persisted: PersistedSession = {
+    baseUrl: session.baseUrl,
+    cookies: Object.fromEntries(session.cookies),
+    username: session.username,
+  }
+  mkdirSync(paths.data, { recursive: true })
+  writeFileSync(SESSION_FILE, JSON.stringify(persisted, null, 2))
+}
 
 export async function isSessionAlive(session: EM2Session): Promise<boolean> {
   try {
@@ -17,20 +49,18 @@ export async function isSessionAlive(session: EM2Session): Promise<boolean> {
   }
 }
 
-export async function createSession(baseUrl: string): Promise<EM2Session> {
+async function createSession(baseUrl: string): Promise<EM2Session> {
   const session: EM2Session = {
     baseUrl: baseUrl.replace(/\/+$/, ''),
     cookies: new Map(),
     loggedIn: false,
   }
-
   const api = createEM2Fetch(session)
   await api.raw('/login.html')
-
   return session
 }
 
-export async function getCaptcha(session: EM2Session): Promise<string> {
+async function getCaptcha(session: EM2Session): Promise<string> {
   const api = createEM2Fetch(session)
   const buffer = await api(`/validateCode.jpg?t=${Date.now()}`, {
     responseType: 'arrayBuffer',
@@ -38,7 +68,7 @@ export async function getCaptcha(session: EM2Session): Promise<string> {
   return Buffer.from(buffer).toString('base64')
 }
 
-export async function login(
+async function login(
   session: EM2Session,
   username: string,
   password: string,

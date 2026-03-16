@@ -2,8 +2,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod'
-import { APP_NAME, APP_VERSION } from './config/constants'
-import { env } from './config/env'
+import { APP_NAME, APP_VERSION, env } from './config'
 import {
   apiGet,
   apiPost,

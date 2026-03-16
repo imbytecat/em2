@@ -12,12 +12,6 @@ export interface LoginResult {
   session?: EM2Session
 }
 
-export interface PersistedSession {
-  baseUrl: string
-  cookies: Record<string, string>
-  username?: string
-}
-
 export interface ChaojiyingResult {
   err_no: number
   err_str: string
