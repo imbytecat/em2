@@ -100,7 +100,7 @@ server.tool(
 
 server.tool(
   'em2_week_report_list',
-  '查询工作周报列表。返回精简后的周报摘要（id、标题、周次、日期范围、审核状态）。默认返回最近 10 条。',
+  '查询工作周报列表。返回周报摘要（id、标题、周次、日期范围、审核状态、更改日期）。默认返回最近 10 条。',
   {
     page: z.number().int().positive().default(1).describe('页码'),
     limit: z
@@ -126,7 +126,12 @@ server.tool(
         startDate: r.startDate,
         endDate: r.endDate,
         audited: (r.auditor as { audited?: boolean } | null)?.audited ?? false,
+        submitStatus:
+          (r.auditor as { audited?: boolean } | null)?.audited === true
+            ? '已审核'
+            : '未审核',
         creationDate: r.creationDate,
+        modificationDate: r.modificationDate,
       }))
       return textResult(
         JSON.stringify(
@@ -140,7 +145,7 @@ server.tool(
 
 server.tool(
   'em2_week_report_get',
-  '按 ID 查询周报详情。默认附带明细条目（rows），用于核对新增/修改后的实际内容。',
+  '按 ID 查询周报详情。默认附带分组后的明细条目（thisWeekRows/nextWeekRows），用于核对新增/修改后的实际内容。',
   {
     id: z.string().describe('周报 ID（从 list 接口获取）'),
     includeRows: z
@@ -157,10 +162,32 @@ server.tool(
       }
 
       const rows = await getWeekReportRows(session, id)
+      const thisWeekRows = rows
+        .filter((row) => row.type === 'this')
+        .sort((a, b) => Number(a.dayOfWeek) - Number(b.dayOfWeek))
+      const nextWeekRows = rows
+        .filter((row) => row.type === 'next')
+        .sort((a, b) => Number(a.dayOfWeek) - Number(b.dayOfWeek))
       const payload =
         detail && typeof detail === 'object'
-          ? { ...(detail as Record<string, unknown>), rows }
-          : { detail, rows }
+          ? {
+              ...(detail as Record<string, unknown>),
+              thisWeekRows,
+              nextWeekRows,
+              rowsCount: {
+                thisWeek: thisWeekRows.length,
+                nextWeek: nextWeekRows.length,
+              },
+            }
+          : {
+              detail,
+              thisWeekRows,
+              nextWeekRows,
+              rowsCount: {
+                thisWeek: thisWeekRows.length,
+                nextWeek: nextWeekRows.length,
+              },
+            }
 
       return textResult(JSON.stringify(payload, null, 2))
     }),
@@ -173,7 +200,7 @@ const dayScheduleSchema = z
 
 server.tool(
   'em2_week_report_create',
-  '新增工作周报。默认当前年份和周次。支持补写近期往期周报（如周一补上周的），但过早的周次会被服务端拒绝。本周完成情况按天填写（1~5 为工作日，6~7 周末可填"周末放假"或留空），下周工作安排可选。',
+  '新增工作周报。默认当前年份和周次。支持补写近期往期周报（如周一补上周的），但过早的周次会被服务端拒绝。本周完成情况按天填写（1~5 为工作日，6~7 周末可填"周末放假"或留空），下周工作安排可选。默认无状态创建（不带入上周计划），可显式开启带入。',
   {
     year: z.number().int().optional().describe('年份，默认当前年'),
     week: z
@@ -189,6 +216,10 @@ server.tool(
     nextWeekSchedules: dayScheduleSchema.describe(
       '下周每日工作安排（可选），key 为 1~7（周一~周日）',
     ),
+    inheritLastWeekPlan: z
+      .boolean()
+      .default(false)
+      .describe('是否带入上周的下周计划作为本周默认项，默认 false（无状态）'),
     weekSummary: z.string().optional().describe('本周工作总结'),
     projectProgress: z.string().optional().describe('项目进展'),
   },
@@ -226,6 +257,19 @@ server.tool(
   },
   ({ id, ...input }) =>
     withSession(async (session) => {
+      const existing = (await getWeekReport(session, id)) as {
+        model?: {
+          title?: string
+          auditor?: { audited?: boolean } | null
+        }
+      }
+      const audited = existing.model?.auditor?.audited === true
+      if (audited) {
+        return errorResult(
+          `❌ 更新失败: 周报已提交/已审核，不能编辑（id: ${id}, title: ${existing.model?.title ?? 'unknown'}）`,
+        )
+      }
+
       const result = (await updateWeekReport(
         session,
         id,
