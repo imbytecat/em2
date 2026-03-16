@@ -63,7 +63,7 @@ function assertValidISOWeek(year: number, week: number): void {
 export interface WeekReportDayRow {
   type: 'this' | 'next'
   dayOfWeek: number
-  datedate: number
+  datedate: string
   date: string
   schedule: string
 }
@@ -125,7 +125,7 @@ export function buildDayRows(
     rows.push({
       type,
       dayOfWeek,
-      datedate: d.getTime(),
+      datedate: d.toISOString(),
       date: dateLabel,
       schedule,
     })
@@ -139,6 +139,7 @@ export interface WeekReportInput {
   week?: number
   thisWeekSchedules?: Record<number, string>
   nextWeekSchedules?: Record<number, string>
+  inheritLastWeekPlan?: boolean
   weekSummary?: string
   projectProgress?: string
 }
@@ -251,14 +252,39 @@ export async function createWeekReport(
       })
     : null
   const thisWeekSchedules = normalizeSchedules(input.thisWeekSchedules)
-  const nextWeekSchedules = normalizeSchedules(input.nextWeekSchedules)
+  const shouldIncludeNextWeekRows = input.nextWeekSchedules !== undefined
+  const nextWeekSchedules = shouldIncludeNextWeekRows
+    ? normalizeSchedules(input.nextWeekSchedules)
+    : undefined
 
   const templateEntity =
     lastWeekModel?.model && typeof lastWeekModel.model === 'object'
       ? lastWeekModel.model
       : {}
 
-  const entity = {
+  const lastWeekReportId =
+    lastWeekModel?.model && typeof lastWeekModel.model.id === 'string'
+      ? lastWeekModel.model.id
+      : ''
+  const inheritedThisWeekSchedules =
+    input.inheritLastWeekPlan === true &&
+    input.thisWeekSchedules === undefined &&
+    lastWeekReportId
+      ? pickSchedulesFromRows(
+          await queryWeekReportRowsByType(
+            session,
+            lastWeekReportId,
+            'next',
+            50,
+          ),
+        )
+      : {}
+  const effectiveThisWeekSchedules =
+    input.thisWeekSchedules === undefined
+      ? inheritedThisWeekSchedules
+      : thisWeekSchedules
+
+  const entity: Record<string, unknown> = {
     ...templateEntity,
     formCode: 'WeekReport',
     owner,
@@ -266,22 +292,24 @@ export async function createWeekReport(
     visibleUsers: [],
     year,
     week,
-    startDate: startDate.getTime(),
-    endDate: endDate.getTime(),
+    startDate: startDate.toISOString(),
+    endDate: endDate.toISOString(),
     planYear: plan.year,
     planWeek: plan.week,
-    planStartDate: planStartDate.getTime(),
-    planEndDate: planEndDate.getTime(),
+    planStartDate: planStartDate.toISOString(),
+    planEndDate: planEndDate.toISOString(),
     title: `${year}年 - 第${week}周工作周报`,
     weekSummary: input.weekSummary ?? '',
     projectProgress: input.projectProgress ?? '',
     weekReportListThisStoreRows: {
-      added: buildDayRows(year, week, 'this', thisWeekSchedules),
+      added: buildDayRows(year, week, 'this', effectiveThisWeekSchedules),
       updated: [],
       removed: [],
     },
     weekReportListNextStoreRows: {
-      added: buildDayRows(year, week, 'next', nextWeekSchedules),
+      added: shouldIncludeNextWeekRows
+        ? buildDayRows(year, week, 'next', nextWeekSchedules ?? {})
+        : [],
       updated: [],
       removed: [],
     },
@@ -325,12 +353,12 @@ export async function updateWeekReport(
   const nextMon = dateFromWeek(year, week + 1, 1)
   const plan = getISOYearWeek(nextMon)
 
-  entity.startDate = dateFromWeek(year, week, 1).getTime()
-  entity.endDate = dateFromWeek(year, week, 7).getTime()
+  entity.startDate = dateFromWeek(year, week, 1).toISOString()
+  entity.endDate = dateFromWeek(year, week, 7).toISOString()
   entity.planYear = plan.year
   entity.planWeek = plan.week
-  entity.planStartDate = nextMon.getTime()
-  entity.planEndDate = dateFromWeek(year, week + 1, 7).getTime()
+  entity.planStartDate = nextMon.toISOString()
+  entity.planEndDate = dateFromWeek(year, week + 1, 7).toISOString()
   entity.title = `${year}年 - 第${week}周工作周报`
 
   const oldThisRows = existingRows.filter((r) => r.type === 'this')

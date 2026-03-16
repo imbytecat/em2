@@ -174,6 +174,158 @@ describe('week report payloads', () => {
     expect(payload.weekReportListNextStoreRows.added[1]?.schedule).toBe('')
   })
 
+  test('createWeekReport inherits this-week schedules from last week plan and keeps next rows empty when not provided', async () => {
+    const session = createSession()
+    apiGetMock.mockImplementation(async (_s, path) => {
+      if (path === '/user/currentuser') {
+        return { id: 'u-1', name: 'tester' }
+      }
+      if (path === '/week/report/getLastWeekModel/2026/50/u-1') {
+        return { model: { id: 'r-last' } }
+      }
+      return {}
+    })
+
+    apiJsonPostMock.mockImplementation(async (_s, path, data) => {
+      if (path === '/weekReportList/r-last/list/query') {
+        const payload = data as {
+          filterModel?: Array<{ filters?: Array<{ term?: string }> }>
+        }
+        const type = payload.filterModel?.[0]?.filters?.[0]?.term
+        if (type === 'next') {
+          return {
+            rows: [
+              { type: 'next', dayOfWeek: 1, schedule: '承接上周计划 A' },
+              { type: 'next', dayOfWeek: 3, schedule: '承接上周计划 B' },
+            ],
+          }
+        }
+      }
+
+      return { status: 'success' }
+    })
+
+    await createWeekReport(session, {
+      year: 2026,
+      week: 50,
+      inheritLastWeekPlan: true,
+      weekSummary: '仅本周继承测试',
+    })
+
+    expect(apiJsonPostMock.mock.calls.length).toBe(2)
+    expect(apiJsonPostMock.mock.calls[0]?.[1]).toBe(
+      '/weekReportList/r-last/list/query',
+    )
+
+    const createCall = apiJsonPostMock.mock.calls[1]
+    expect(createCall).toBeDefined()
+    if (!createCall) throw new Error('create apiJsonPost not called')
+
+    const payload = createCall[2] as {
+      weekReportListThisStoreRows: { added: Array<{ schedule: string }> }
+      weekReportListNextStoreRows: { added: unknown[] }
+    }
+
+    expect(payload.weekReportListThisStoreRows.added).toHaveLength(7)
+    expect(payload.weekReportListThisStoreRows.added[0]?.schedule).toBe(
+      '承接上周计划 A',
+    )
+    expect(payload.weekReportListThisStoreRows.added[2]?.schedule).toBe(
+      '承接上周计划 B',
+    )
+    expect(payload.weekReportListThisStoreRows.added[1]?.schedule).toBe('')
+    expect(payload.weekReportListNextStoreRows.added).toHaveLength(0)
+  })
+
+  test('createWeekReport is stateless by default when this-week schedules are omitted', async () => {
+    const session = createSession()
+    apiGetMock.mockImplementation(async (_s, path) => {
+      if (path === '/user/currentuser') {
+        return { id: 'u-1', name: 'tester' }
+      }
+      if (path === '/week/report/getLastWeekModel/2026/50/u-1') {
+        return { model: { id: 'r-last' } }
+      }
+      return {}
+    })
+
+    apiJsonPostMock.mockResolvedValue({ status: 'success' })
+
+    await createWeekReport(session, {
+      year: 2026,
+      week: 50,
+    })
+
+    expect(apiJsonPostMock.mock.calls.length).toBe(1)
+    const [_, path, payload] = apiJsonPostMock.mock.calls[0] as [
+      EM2Session,
+      string,
+      {
+        weekReportListThisStoreRows: { added: Array<{ schedule: string }> }
+        weekReportListNextStoreRows: { added: unknown[] }
+      },
+    ]
+    expect(path).toBe('/week/report')
+    expect(payload.weekReportListThisStoreRows.added).toHaveLength(7)
+    expect(
+      payload.weekReportListThisStoreRows.added.every(
+        (row) => row.schedule === '',
+      ),
+    ).toBe(true)
+    expect(payload.weekReportListNextStoreRows.added).toHaveLength(0)
+  })
+
+  test('createWeekReport does not inherit this-week schedules when empty map is explicitly provided', async () => {
+    const session = createSession()
+    apiGetMock.mockImplementation(async (_s, path) => {
+      if (path === '/user/currentuser') {
+        return { id: 'u-1', name: 'tester' }
+      }
+      if (path === '/week/report/getLastWeekModel/2026/50/u-1') {
+        return { model: { id: 'r-last' } }
+      }
+      return {}
+    })
+
+    apiJsonPostMock.mockImplementation(async (_s, path, data) => {
+      if (path === '/weekReportList/r-last/list/query') {
+        const payload = data as {
+          filterModel?: Array<{ filters?: Array<{ term?: string }> }>
+        }
+        const type = payload.filterModel?.[0]?.filters?.[0]?.term
+        if (type === 'next') {
+          return {
+            rows: [{ type: 'next', dayOfWeek: 1, schedule: '不应被继承' }],
+          }
+        }
+      }
+
+      return { status: 'success' }
+    })
+
+    await createWeekReport(session, {
+      year: 2026,
+      week: 50,
+      thisWeekSchedules: {},
+    })
+
+    expect(apiJsonPostMock.mock.calls.length).toBe(1)
+    const createCall = apiJsonPostMock.mock.calls[0]
+    expect(createCall).toBeDefined()
+    if (!createCall) throw new Error('create apiJsonPost not called')
+
+    const payload = createCall[2] as {
+      weekReportListThisStoreRows: { added: Array<{ schedule: string }> }
+    }
+
+    expect(payload.weekReportListThisStoreRows.added).toHaveLength(7)
+    expect(
+      payload.weekReportListThisStoreRows.added.every(
+        (row) => row.schedule === '',
+      ),
+    ).toBe(true)
+  })
+
   test('updateWeekReport replaces rows and can clear existing entries', async () => {
     const session = createSession()
     apiGetMock.mockImplementation(async (_s, path) => {
@@ -319,7 +471,7 @@ describe('week report payloads', () => {
           dayOfWeek: number
           schedule: string
           date: string
-          datedate: number
+          datedate: string | number
         }>
         removed: Array<{
           id: string
@@ -327,7 +479,7 @@ describe('week report payloads', () => {
           dayOfWeek: number
           schedule: string
           date: string
-          datedate: number
+          datedate: string | number
         }>
       }
       weekReportListNextStoreRows: {
@@ -336,7 +488,7 @@ describe('week report payloads', () => {
           dayOfWeek: number
           schedule: string
           date: string
-          datedate: number
+          datedate: string | number
         }>
         removed: Array<{
           id: string
@@ -344,7 +496,7 @@ describe('week report payloads', () => {
           dayOfWeek: number
           schedule: string
           date: string
-          datedate: number
+          datedate: string | number
         }>
       }
     }
@@ -376,7 +528,7 @@ describe('week report payloads', () => {
       dayOfWeek: 1,
       date: '周一/3.23',
       schedule: '本周事项 A',
-      datedate: dateFromWeek(2026, 13, 1).getTime(),
+      datedate: dateFromWeek(2026, 13, 1).toISOString(),
     })
     expect(payload.weekReportListThisStoreRows.added[1]?.schedule).toBe('')
     expect(payload.weekReportListNextStoreRows.added).toHaveLength(7)
@@ -385,7 +537,7 @@ describe('week report payloads', () => {
       dayOfWeek: 2,
       date: '周二/3.31',
       schedule: '下周事项 B',
-      datedate: dateFromWeek(2026, 14, 2).getTime(),
+      datedate: dateFromWeek(2026, 14, 2).toISOString(),
     })
     expect(payload.weekReportListNextStoreRows.added[0]?.schedule).toBe('')
   })
