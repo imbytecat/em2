@@ -11,6 +11,13 @@ import {
   isSessionAlive,
   loadSession,
 } from './lib/em2-client'
+import {
+  createWeekReport,
+  deleteWeekReport,
+  listWeekReports,
+  submitWeekReport,
+  updateWeekReport,
+} from './lib/week-report'
 import type { EM2Session } from './types'
 
 let currentSession: EM2Session | null = loadSession()
@@ -39,8 +46,26 @@ async function ensureLoggedIn(): Promise<
   return { error: result.message }
 }
 
+function textResult(text: string) {
+  return { content: [{ type: 'text' as const, text }] }
+}
+
 function errorResult(msg: string) {
   return { content: [{ type: 'text' as const, text: msg }], isError: true }
+}
+
+async function withSession<T>(
+  fn: (session: EM2Session) => Promise<T>,
+): Promise<T | ReturnType<typeof errorResult>> {
+  try {
+    const r = await ensureLoggedIn()
+    if ('error' in r) return errorResult(`❌ ${r.error}`)
+    return fn(r.session)
+  } catch (error) {
+    return errorResult(
+      `❌ ${error instanceof Error ? error.message : String(error)}`,
+    )
+  }
 }
 
 const server = new McpServer({ name: APP_NAME, version: APP_VERSION })
@@ -49,24 +74,10 @@ server.tool(
   'em2_login',
   '登录 EM2 系统。自动处理验证码，无需手动输入。如果已有有效 session 则跳过登录。',
   {},
-  async () => {
-    try {
-      const r = await ensureLoggedIn()
-      if ('error' in r) return errorResult(`❌ ${r.error}`)
-      return {
-        content: [
-          {
-            type: 'text' as const,
-            text: `✅ 已登录 EM2（用户: ${r.session.username}）`,
-          },
-        ],
-      }
-    } catch (error) {
-      return errorResult(
-        `登录异常: ${error instanceof Error ? error.message : String(error)}`,
-      )
-    }
-  },
+  () =>
+    withSession(async (session) =>
+      textResult(`✅ 已登录 EM2（用户: ${session.username}）`),
+    ),
 )
 
 server.tool(
@@ -76,31 +87,127 @@ server.tool(
     method: z.enum(['GET', 'POST']).describe('HTTP 方法'),
     path: z.string().describe('API 路径，如 /common/sys/config/get/xxx'),
     data: z
-      .record(z.string())
+      .record(z.string(), z.string())
       .optional()
       .describe('POST 请求的表单数据（键值对）'),
   },
-  async ({ method, path, data }) => {
-    try {
-      const r = await ensureLoggedIn()
-      if ('error' in r) return errorResult(`❌ ${r.error}`)
-
+  ({ method, path, data }) =>
+    withSession(async (session) => {
       const result =
         method === 'GET'
-          ? await apiGet(r.session, path)
-          : await apiPost(r.session, path, data ?? {})
+          ? await apiGet(session, path)
+          : await apiPost(session, path, data ?? {})
+      return textResult(JSON.stringify(result, null, 2))
+    }),
+)
 
-      return {
-        content: [
-          { type: 'text' as const, text: JSON.stringify(result, null, 2) },
-        ],
-      }
-    } catch (error) {
-      return errorResult(
-        `API 请求失败: ${error instanceof Error ? error.message : String(error)}`,
-      )
-    }
+server.tool(
+  'em2_week_report_list',
+  '查询工作周报列表。返回周报的标题、年份、周次、日期范围等。通过 auditor.audited 字段判断是否已提交审核。',
+  {
+    page: z.number().int().positive().default(1).describe('页码'),
+    limit: z.number().int().positive().default(20).describe('每页条数'),
   },
+  ({ page, limit }) =>
+    withSession(async (session) => {
+      const result = await listWeekReports(session, page, limit)
+      return textResult(JSON.stringify(result, null, 2))
+    }),
+)
+
+const dayScheduleSchema = z
+  .record(z.coerce.number().int().min(1).max(7), z.string())
+  .optional()
+  .describe('每日工作安排，key 为星期几（1=周一 ~ 7=周日），value 为工作内容')
+
+server.tool(
+  'em2_week_report_create',
+  '新增工作周报。默认当前年份和周次。支持补写近期往期周报（如周一补上周的），但过早的周次会被服务端拒绝。本周完成情况按天填写（1~5 为工作日，6~7 周末可填"周末放假"或留空），下周工作安排可选。',
+  {
+    year: z.number().int().optional().describe('年份，默认当前年'),
+    week: z
+      .number()
+      .int()
+      .min(1)
+      .max(53)
+      .optional()
+      .describe('周次，默认当前周。可指定上周周次来补写'),
+    thisWeekSchedules: dayScheduleSchema.describe(
+      '本周每日完成情况，key 为 1~7（周一~周日）',
+    ),
+    nextWeekSchedules: dayScheduleSchema.describe(
+      '下周每日工作安排（可选），key 为 1~7（周一~周日）',
+    ),
+    weekSummary: z.string().optional().describe('本周工作总结'),
+    projectProgress: z.string().optional().describe('项目进展'),
+  },
+  (input) =>
+    withSession(async (session) => {
+      const result = (await createWeekReport(session, input)) as {
+        status: string
+        errorMessage?: string
+        model?: { id: string }
+      }
+      if (result.status !== 'success') {
+        return errorResult(
+          `❌ 创建失败: ${result.errorMessage ?? '未知错误'}。如果是补写往期周报，可能已超过服务端允许的时间窗口，尝试更近的周次。`,
+        )
+      }
+      return textResult(`✅ 周报创建成功\n${JSON.stringify(result, null, 2)}`)
+    }),
+)
+
+server.tool(
+  'em2_week_report_update',
+  '编辑已有的工作周报（仅限未提交的）。需提供周报 ID（可通过 list 查询获得），只更新传入的字段。注意：传入 thisWeekSchedules 或 nextWeekSchedules 会整体覆盖对应的每日数据。',
+  {
+    id: z.string().describe('周报 ID（从 list 接口获取）'),
+    year: z.number().int().optional().describe('年份'),
+    week: z.number().int().min(1).max(53).optional().describe('周次'),
+    thisWeekSchedules: dayScheduleSchema.describe(
+      '本周每日完成情况（传入则整体覆盖）',
+    ),
+    nextWeekSchedules: dayScheduleSchema.describe(
+      '下周每日工作安排（传入则整体覆盖）',
+    ),
+    weekSummary: z.string().optional().describe('本周工作总结'),
+    projectProgress: z.string().optional().describe('项目进展'),
+  },
+  ({ id, ...input }) =>
+    withSession(async (session) => {
+      const result = await updateWeekReport(session, id, input)
+      return textResult(`✅ 周报更新成功\n${JSON.stringify(result, null, 2)}`)
+    }),
+)
+
+server.tool(
+  'em2_week_report_delete',
+  '删除工作周报。近期的周报（含已提交的）可以删除，较早的周报可能受服务端限制无法删除。支持批量删除。',
+  {
+    ids: z.array(z.string()).min(1).describe('要删除的周报 ID 列表'),
+  },
+  ({ ids }) =>
+    withSession(async (session) => {
+      const result = await deleteWeekReport(session, ids)
+      return textResult(
+        `✅ 已删除 ${ids.length} 条周报\n${JSON.stringify(result, null, 2)}`,
+      )
+    }),
+)
+
+server.tool(
+  'em2_week_report_submit',
+  '提交/审核工作周报。提交后立即进入已审核状态。近期提交的周报仍可通过删除撤回，但较早的周报提交后可能无法删除。建议确认内容无误后再提交。支持批量提交。',
+  {
+    ids: z.array(z.string()).min(1).describe('要提交的周报 ID 列表'),
+  },
+  ({ ids }) =>
+    withSession(async (session) => {
+      const result = await submitWeekReport(session, ids)
+      return textResult(
+        `✅ 已提交 ${ids.length} 条周报\n${JSON.stringify(result, null, 2)}`,
+      )
+    }),
 )
 
 const transport = new StdioServerTransport()

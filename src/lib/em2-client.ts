@@ -3,7 +3,7 @@ import type { CaptchaResult, EM2Session, LoginResult } from '../types'
 import { solveCaptcha } from './captcha'
 import { encryptPassword } from './crypto'
 import { createEM2Fetch } from './http'
-import { loadSession, saveSession } from './session'
+import { saveSession } from './session'
 
 export { clearSession, loadSession, saveSession } from './session'
 
@@ -131,6 +131,51 @@ export async function apiPost(
       Accept: 'application/json',
     },
     body: new URLSearchParams(data).toString(),
+  })
+}
+
+export async function apiJsonPost(
+  session: EM2Session,
+  path: string,
+  data: unknown,
+): Promise<unknown> {
+  const api = createEM2Fetch(session)
+  return api(path, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    },
+    body: JSON.stringify(data),
+  })
+}
+
+export async function apiPut(
+  session: EM2Session,
+  path: string,
+  id: string,
+  data: unknown,
+): Promise<unknown> {
+  const api = createEM2Fetch(session)
+  return api(`${path}/${id}`, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    },
+    body: JSON.stringify(data),
+  })
+}
+
+export async function apiDelete(
+  session: EM2Session,
+  path: string,
+  ids: string[],
+): Promise<unknown> {
+  const api = createEM2Fetch(session)
+  return api(`${path}/${ids.join(',')}`, {
+    method: 'DELETE',
+    headers: { Accept: 'application/json' },
   })
 }
 
