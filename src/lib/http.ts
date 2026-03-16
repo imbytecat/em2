@@ -30,6 +30,8 @@ export function createEM2Fetch(session: EM2Session): $Fetch {
     baseURL: session.baseUrl,
     headers: { 'User-Agent': USER_AGENT },
     redirect: 'manual',
+    retry: 2,
+    retryDelay: 1000,
 
     onRequest({ options }) {
       if (session.cookies.size > 0) {

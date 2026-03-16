@@ -20,6 +20,7 @@ export async function solveCaptcha(
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: body.toString(),
+    timeout: 30_000,
   })
 
   if (data.err_no !== 0) {

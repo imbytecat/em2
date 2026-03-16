@@ -18,7 +18,12 @@ import {
   submitWeekReport,
   updateWeekReport,
 } from './lib/week-report'
-import type { EM2Session } from './types'
+import type {
+  EM2ApiResponse,
+  EM2Session,
+  WeekReportCreateResponse,
+  WeekReportListResponse,
+} from './types'
 
 let currentSession: EM2Session | null = loadSession()
 
@@ -116,10 +121,11 @@ server.tool(
   },
   ({ page, limit }) =>
     withSession(async (session) => {
-      const raw = (await listWeekReports(session, page, limit)) as {
-        totalRows: number
-        rows: Record<string, unknown>[]
-      }
+      const raw = (await listWeekReports(
+        session,
+        page,
+        limit,
+      )) as WeekReportListResponse
       const rows = raw.rows.map((r) => ({
         id: r.id,
         title: r.title,
@@ -168,11 +174,10 @@ server.tool(
   },
   (input) =>
     withSession(async (session) => {
-      const result = (await createWeekReport(session, input)) as {
-        status: string
-        errorMessage?: string
-        model?: { id: string; title: string; year: number; week: number }
-      }
+      const result = (await createWeekReport(
+        session,
+        input,
+      )) as WeekReportCreateResponse
       if (result.status !== 'success') {
         return errorResult(
           `❌ 创建失败: ${result.errorMessage ?? '未知错误'}。如果是补写往期周报，可能已超过服务端允许的时间窗口，尝试更近的周次。`,
@@ -201,10 +206,11 @@ server.tool(
   },
   ({ id, ...input }) =>
     withSession(async (session) => {
-      const result = (await updateWeekReport(session, id, input)) as {
-        status?: string
-        errorMessage?: string
-      }
+      const result = (await updateWeekReport(
+        session,
+        id,
+        input,
+      )) as EM2ApiResponse
       if (result.status === 'error') {
         return errorResult(`❌ 更新失败: ${result.errorMessage ?? '未知错误'}`)
       }
@@ -220,7 +226,10 @@ server.tool(
   },
   ({ ids }) =>
     withSession(async (session) => {
-      await deleteWeekReport(session, ids)
+      const result = (await deleteWeekReport(session, ids)) as EM2ApiResponse
+      if (result.status === 'error') {
+        return errorResult(`❌ 删除失败: ${result.errorMessage ?? '未知错误'}`)
+      }
       return textResult(`✅ 已删除 ${ids.length} 条周报`)
     }),
 )
@@ -233,7 +242,10 @@ server.tool(
   },
   ({ ids }) =>
     withSession(async (session) => {
-      await submitWeekReport(session, ids)
+      const result = (await submitWeekReport(session, ids)) as EM2ApiResponse
+      if (result.status === 'error') {
+        return errorResult(`❌ 提交失败: ${result.errorMessage ?? '未知错误'}`)
+      }
       return textResult(`✅ 已提交 ${ids.length} 条周报`)
     }),
 )

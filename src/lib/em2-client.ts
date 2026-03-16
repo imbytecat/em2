@@ -88,24 +88,34 @@ export async function autoLogin(
   cjyPass: string,
   cjySoftid: string,
 ): Promise<LoginResult> {
+  let lastError = ''
   for (let attempt = 1; attempt <= MAX_LOGIN_RETRIES; attempt++) {
-    const session = await createSession(baseUrl)
-    const captcha = await getCaptcha(session)
-    const code = await solveCaptcha(
-      captcha.imageBase64,
-      cjyUser,
-      cjyPass,
-      cjySoftid,
-    )
-    const result = await login(session, username, password, code)
+    try {
+      const session = await createSession(baseUrl)
+      const captcha = await getCaptcha(session)
+      const code = await solveCaptcha(
+        captcha.imageBase64,
+        cjyUser,
+        cjyPass,
+        cjySoftid,
+      )
+      const result = await login(session, username, password, code)
 
-    if (result.success) return result
-    if (attempt < MAX_LOGIN_RETRIES && result.message.includes('验证码'))
-      continue
-    return result
+      if (result.success) return result
+      lastError = result.message
+      if (!result.message.includes('验证码')) return result
+    } catch (error) {
+      lastError = error instanceof Error ? error.message : String(error)
+      if (attempt === MAX_LOGIN_RETRIES) {
+        return { success: false, message: `登录失败: ${lastError}` }
+      }
+    }
   }
 
-  return { success: false, message: `连续 ${MAX_LOGIN_RETRIES} 次登录失败` }
+  return {
+    success: false,
+    message: `连续 ${MAX_LOGIN_RETRIES} 次登录失败: ${lastError}`,
+  }
 }
 
 export async function apiGet(
@@ -167,6 +177,19 @@ export async function apiPut(
   })
 }
 
+export async function apiPutWithParams(
+  session: EM2Session,
+  path: string,
+  params: Record<string, string>,
+): Promise<unknown> {
+  const api = createEM2Fetch(session)
+  const qs = new URLSearchParams(params).toString()
+  return api(`${path}?${qs}`, {
+    method: 'PUT',
+    headers: { Accept: 'application/json' },
+  })
+}
+
 export async function apiDelete(
   session: EM2Session,
   path: string,
@@ -189,7 +212,8 @@ async function getRootOrganId(
       `/common/login/get/companys/${username}`,
     )
     return data.rootOrgan?.id ?? ''
-  } catch {
+  } catch (error) {
+    console.error('Failed to get root organ ID:', error)
     return ''
   }
 }

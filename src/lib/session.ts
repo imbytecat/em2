@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { paths } from '../config/constants'
 import type { EM2Session, PersistedSession } from '../types'
@@ -33,6 +33,6 @@ export function saveSession(session: EM2Session): void {
 
 export function clearSession(): void {
   try {
-    writeFileSync(SESSION_FILE, '')
+    rmSync(SESSION_FILE, { force: true })
   } catch {}
 }
