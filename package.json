@@ -4,11 +4,11 @@
   "type": "module",
   "private": true,
   "bin": {
-    "auto-em2": "src/server.ts"
+    "auto-em2": "src/cli.ts"
   },
   "scripts": {
-    "dev": "bun run --watch src/server.ts",
-    "build": "bun build --compile src/server.ts --outfile dist/auto-em2",
+    "dev": "bun run --watch src/cli.ts",
+    "build": "bun build --compile src/cli.ts --outfile dist/auto-em2",
     "test": "bun test",
     "check": "biome check --write .",
     "typecheck": "tsc --noEmit"
