@@ -52,9 +52,11 @@ export interface WeekReportInput {
 export async function listWeekReports(
   session: EM2Session,
   page = 1,
-  limit = 20,
+  limit = 10,
 ) {
   return apiJsonPost(session, '/week/report/query', {
+    gridtype: 'EXTJS',
+    pagination: true,
     page,
     start: (page - 1) * limit,
     limit,

@@ -103,15 +103,40 @@ server.tool(
 
 server.tool(
   'em2_week_report_list',
-  '查询工作周报列表。返回周报的标题、年份、周次、日期范围等。通过 auditor.audited 字段判断是否已提交审核。',
+  '查询工作周报列表。返回精简后的周报摘要（id、标题、周次、日期范围、审核状态）。默认返回最近 10 条。',
   {
     page: z.number().int().positive().default(1).describe('页码'),
-    limit: z.number().int().positive().default(20).describe('每页条数'),
+    limit: z
+      .number()
+      .int()
+      .positive()
+      .max(50)
+      .default(10)
+      .describe('每页条数，默认 10'),
   },
   ({ page, limit }) =>
     withSession(async (session) => {
-      const result = await listWeekReports(session, page, limit)
-      return textResult(JSON.stringify(result, null, 2))
+      const raw = (await listWeekReports(session, page, limit)) as {
+        totalRows: number
+        rows: Record<string, unknown>[]
+      }
+      const rows = raw.rows.map((r) => ({
+        id: r.id,
+        title: r.title,
+        year: r.year,
+        week: r.week,
+        startDate: r.startDate,
+        endDate: r.endDate,
+        audited: (r.auditor as { audited?: boolean } | null)?.audited ?? false,
+        creationDate: r.creationDate,
+      }))
+      return textResult(
+        JSON.stringify(
+          { totalRows: raw.totalRows, page, limit, rows },
+          null,
+          2,
+        ),
+      )
     }),
 )
 
@@ -146,14 +171,15 @@ server.tool(
       const result = (await createWeekReport(session, input)) as {
         status: string
         errorMessage?: string
-        model?: { id: string }
+        model?: { id: string; title: string; year: number; week: number }
       }
       if (result.status !== 'success') {
         return errorResult(
           `❌ 创建失败: ${result.errorMessage ?? '未知错误'}。如果是补写往期周报，可能已超过服务端允许的时间窗口，尝试更近的周次。`,
         )
       }
-      return textResult(`✅ 周报创建成功\n${JSON.stringify(result, null, 2)}`)
+      const m = result.model
+      return textResult(`✅ 周报创建成功（id: ${m?.id}, ${m?.title}）`)
     }),
 )
 
@@ -175,8 +201,14 @@ server.tool(
   },
   ({ id, ...input }) =>
     withSession(async (session) => {
-      const result = await updateWeekReport(session, id, input)
-      return textResult(`✅ 周报更新成功\n${JSON.stringify(result, null, 2)}`)
+      const result = (await updateWeekReport(session, id, input)) as {
+        status?: string
+        errorMessage?: string
+      }
+      if (result.status === 'error') {
+        return errorResult(`❌ 更新失败: ${result.errorMessage ?? '未知错误'}`)
+      }
+      return textResult(`✅ 周报更新成功（id: ${id}）`)
     }),
 )
 
@@ -188,10 +220,8 @@ server.tool(
   },
   ({ ids }) =>
     withSession(async (session) => {
-      const result = await deleteWeekReport(session, ids)
-      return textResult(
-        `✅ 已删除 ${ids.length} 条周报\n${JSON.stringify(result, null, 2)}`,
-      )
+      await deleteWeekReport(session, ids)
+      return textResult(`✅ 已删除 ${ids.length} 条周报`)
     }),
 )
 
@@ -203,10 +233,8 @@ server.tool(
   },
   ({ ids }) =>
     withSession(async (session) => {
-      const result = await submitWeekReport(session, ids)
-      return textResult(
-        `✅ 已提交 ${ids.length} 条周报\n${JSON.stringify(result, null, 2)}`,
-      )
+      await submitWeekReport(session, ids)
+      return textResult(`✅ 已提交 ${ids.length} 条周报`)
     }),
 )
 
