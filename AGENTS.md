@@ -1,138 +1,156 @@
 # AGENTS.md
 
 ## Project Overview
+auto-em2 is a Bun-based MCP server for EM2 automation.
+It handles encrypted login, captcha solving, session persistence, and EM2 week report APIs.
 
-auto-em2 is an MCP (Model Context Protocol) server that automates login and API interactions with the EM2 system. It handles RSA-encrypted authentication, captcha solving via Chaojiying (超级鹰), and cookie-based session management. Runs on Bun.
+## Toolchain
+- Runtime manager: `mise` (`mise.toml` uses `bun = "latest"`)
+- Runtime/language: Bun + TypeScript (`type: "module"`)
+- Lint/format: Biome (`biome.json`)
+- Typecheck: `tsc --noEmit`
 
 ## Commands
+Run from repo root:
 
 ```bash
-# Runtime managed via mise (see mise.toml)
-bun install            # install dependencies
-bun run start          # start MCP server (src/server.ts)
-bun test               # run all tests
-bun test crypto        # run a single test file by name fragment
-bun test src/__tests__/crypto.test.ts  # run by exact path
-bun test --test-name-pattern "base64"  # filter individual test cases
+# Install deps
+bun install
+
+# Dev watch mode
+bun run dev
+
+# Run server once (no watch)
+bun src/server.ts
+
+# Build standalone binary
+bun run build
+
+# Lint + format (writes fixes)
+bun run check
+
+# Type check
+bun run typecheck
+
+# All tests
+bun test
+
+# Single test file by name fragment
+bun test crypto
+
+# Single test file by exact path
+bun test src/__tests__/week-report.test.ts
+
+# Specific test case(s)
+bun test --test-name-pattern "base64"
 ```
 
-No build step — Bun runs TypeScript directly. No linter or formatter configured.
+Important:
+- There is no `start` script in `package.json`.
+- `bun run check` runs `biome check --write .` and may modify files.
 
-## Project Structure
-
-```
+## Repository Layout
+```text
 src/
-├── server.ts            # MCP server entry point (shebang: #!/usr/bin/env bun)
-├── config/
-│   ├── env.ts           # Environment variable validation (@t3-oss/env-core + zod)
-│   └── constants.ts     # App-wide constants (UA, XDG paths, retry limits, API URLs)
-├── types/
-│   └── index.ts         # All shared interfaces (EM2Session, LoginResult, etc.)
-├── lib/
-│   ├── http.ts          # ofetch instance factory with cookie/UA interceptors
-│   ├── session.ts       # Session persistence (XDG paths via env-paths)
-│   ├── crypto.ts        # RSA password encryption (node-forge)
-│   ├── captcha.ts       # Chaojiying captcha solver
-│   └── em2-client.ts    # Core business logic (login, API calls)
-└── __tests__/
-    ├── crypto.test.ts
-    └── env.test.ts
+  server.ts
+  config.ts
+  types.ts
+  lib/
+    em2-client.ts
+    week-report.ts
+    http.ts
+    crypto.ts
+    captcha.ts
+  __tests__/
+    crypto.test.ts
+    env.test.ts
+    week-report.test.ts
 ```
 
 ## Code Style
 
 ### Formatting
-- 2-space indentation, no tabs
-- Semicolons always
-- Double quotes for strings
-- Trailing commas in multi-line constructs (objects, arrays, parameters)
+- Follow `biome.json`.
+- Use spaces, LF line endings.
+- Prefer single quotes in TS.
+- Semicolons are generally omitted (`asNeeded`).
+- Run `bun run check` after edits.
 
 ### Imports
-- External packages first, then relative imports, separated by a blank line
-- Use `import type { ... }` for type-only imports (`verbatimModuleSyntax` enforced)
-- Relative paths without `.ts` extension: `"./config/env"` not `"./config/env.ts"`
-- Order: external packages → config → lib → types
-
-```typescript
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { z } from "zod";
-import { env } from "./config/env";
-import { APP_NAME } from "./config/constants";
-import { autoLogin } from "./lib/em2-client";
-import type { EM2Session } from "./types";
-```
+- External imports first, then internal.
+- Prefer `import type { ... }` for type-only imports.
+- Prefer alias imports where available (`@/config`, `@/types`, `@/lib/...`).
+- Avoid wildcard imports.
 
 ### Naming
-- **Files**: kebab-case (`em2-client.ts`, `captcha.ts`)
-- **Functions / variables**: camelCase (`encryptPassword`, `currentSession`)
-- **Interfaces**: PascalCase (`EM2Session`, `LoginResult`)
-- **Constants**: UPPER_CASE (`MAX_LOGIN_RETRIES`, `CJY_API_URL`)
+- Files: kebab-case (`week-report.ts`, `em2-client.ts`).
+- Variables/functions: camelCase (`ensureLoggedIn`, `currentSession`).
+- Types/interfaces: PascalCase (`EM2Session`, `WeekReportListResponse`).
+- Constants: UPPER_SNAKE_CASE (`MAX_LOGIN_RETRIES`, `CJY_API_URL`).
 
-### Exports
-- Named exports only — no default exports anywhere
-- Re-export from barrel when appropriate: `export { loadSession } from "./session"`
-
-### TypeScript
-- `strict: true` with `noUncheckedIndexedAccess` and `noImplicitOverride`
-- No `any` — use `unknown` and narrow with type guards
-- Prefer nullish coalescing (`??`) over logical OR (`||`)
-- All shared types live in `src/types/index.ts`
-- Use inline type annotations for ofetch generics: `api<{ status: string }>(url)`
+### TypeScript Rules
+- Respect `tsconfig.json` strict settings:
+  - `strict: true`
+  - `noUncheckedIndexedAccess: true`
+  - `noImplicitOverride: true`
+  - `verbatimModuleSyntax: true`
+- Do not introduce `any`; use `unknown` and narrow.
+- Keep shared interfaces in `src/types.ts`.
+- Use typed `ofetch` generics when response shape is known.
 
 ### Error Handling
-- Business logic returns result objects: `{ success: boolean; message: string }`
-- Use bare `catch {}` only for truly ignorable failures (session load, cleanup)
-- Use `catch (error)` with `error instanceof Error ? error.message : String(error)` when reporting
-- Async functions either throw or return discriminated unions — never swallow errors silently in business paths
+- Keep existing result-object patterns (`success/message`) in business logic.
+- `catch {}` is allowed only for intentionally ignorable failures (for example cached session load).
+- For surfaced errors, normalize messages with:
+  - `error instanceof Error ? error.message : String(error)`
+- Do not silently swallow business-critical errors.
 
-### Environment Variables
-- All env vars validated at startup via `src/config/env.ts` (fail-fast)
-- Access through `env.EM2_USERNAME` — never use `process.env` directly in application code
-- New env vars: add to `src/config/env.ts` schema AND `.env.example`
+### Environment and Config
+- Read runtime vars through `env` from `src/config.ts`.
+- Add new env vars in `createEnv` schema in `src/config.ts`.
+- Avoid direct `process.env` use outside config bootstrap.
+- Reuse exported constants (`APP_NAME`, `USER_AGENT`, `paths`).
 
-### HTTP
-- Use `createEM2Fetch(session)` from `src/lib/http.ts` — never raw `fetch` or bare `ofetch`
-- Cookie and User-Agent headers are injected automatically via interceptors
-- For non-EM2 external calls (e.g., Chaojiying), use `ofetch` directly from the package
+### HTTP and Session
+- For EM2 APIs, use `createEM2Fetch(session)` from `src/lib/http.ts`.
+- Do not replace EM2 calls with raw `fetch`.
+- Cookie state is updated via interceptors into `session.cookies`.
+- Use `.raw()` when status/headers are required.
 
-### Session Storage
-- Paths from `env-paths` (XDG-compliant): `~/Library/Application Support/auto-em2/` on macOS
-- Access via `paths.data` from `src/config/constants.ts`
+### MCP Server Patterns
+- `src/server.ts` uses `StdioServerTransport`; keep this unless transport is intentionally changed.
+- New tools should:
+  - validate input with `zod`
+  - use `withSession(...)` for auth-protected calls
+  - return `textResult(...)` / `errorResult(...)`
 
-## Testing
+## Testing Guidance
+- Framework: `bun:test`.
+- Test files: `src/__tests__/*.test.ts`.
+- Keep tests deterministic (no live network dependencies).
+- For env tests, build isolated `createEnv(...)` inputs.
+- Prefer table-driven tests for date/logic helpers.
 
-- Test files: `src/__tests__/*.test.ts`
-- Framework: `bun:test` (built-in, no extra deps)
-- Import `{ describe, expect, it }` from `"bun:test"`
-- Structure: `describe` block per unit, `it` blocks for cases
-- Tests must not depend on real env vars or network — use isolated `createEnv` calls or mocks
+## Verification Expectations for Agents
+For code changes, run at minimum:
+1. `bun run check`
+2. `bun run typecheck`
+3. `bun test`
 
-```typescript
-import { describe, expect, it } from "bun:test";
-import { encryptPassword } from "../lib/crypto";
+If scope is narrow, run focused tests first:
+- `bun test src/__tests__/crypto.test.ts`
+- `bun test --test-name-pattern "env validation"`
 
-describe("encryptPassword", () => {
-  it("returns a non-empty base64 string", () => {
-    const result = encryptPassword("test123");
-    expect(result).toBeTruthy();
-    expect(result.length).toBeGreaterThan(0);
-  });
-});
-```
+## Cursor/Copilot Rules
+Checked for repo-local instruction files:
+- `.cursor/rules/`: not present
+- `.cursorrules`: not present
+- `.github/copilot-instructions.md`: not present
 
-## Key Dependencies
-
-| Package | Purpose |
-|---------|---------|
-| `@modelcontextprotocol/sdk` | MCP server framework |
-| `ofetch` | HTTP client with interceptors (replaces native fetch) |
-| `zod` | Runtime schema validation (env vars, MCP tool params) |
-| `@t3-oss/env-core` | Type-safe env var validation built on zod |
-| `env-paths` | XDG-compliant OS paths for data/config/cache |
-| `node-forge` | RSA encryption for EM2 login password |
+If these files are added later, treat them as higher-priority supplements to this document.
 
 ## Common Pitfalls
-
-- Importing `env` from `src/config/env.ts` triggers validation — tests that don't need real env vars should create their own `createEnv` with mock `runtimeEnv`
-- `ofetch` auto-parses JSON responses — use `.raw()` when you need the raw `Response` object
-- Session cookies are mutated in-place on the `EM2Session.cookies` Map by the http interceptor
+- Do not reintroduce `bun run start`; it does not exist.
+- Do not claim build/lint are missing; `build` and `check` exist.
+- Importing runtime `env` triggers validation; avoid in tests unless intentional.
+- Changes in `src/lib/em2-client.ts` or `src/lib/http.ts` can break session persistence; test carefully.
