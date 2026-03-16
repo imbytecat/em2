@@ -9,6 +9,7 @@ import {
   autoLogin,
   isSessionAlive,
   loadSession,
+  SessionExpiredError,
 } from './lib/em2-client'
 import {
   createWeekReport,
@@ -26,14 +27,8 @@ import type {
 
 let currentSession: EM2Session | null = loadSession()
 
-async function ensureLoggedIn(): Promise<
-  { session: EM2Session } | { error: string }
-> {
-  if (currentSession?.loggedIn && (await isSessionAlive(currentSession))) {
-    return { session: currentSession }
-  }
+async function forceLogin(): Promise<EM2Session> {
   currentSession = null
-
   const result = await autoLogin(
     env.EM2_BASE_URL,
     env.EM2_USERNAME,
@@ -42,12 +37,11 @@ async function ensureLoggedIn(): Promise<
     env.CJY_PASS,
     env.CJY_SOFTID,
   )
-
-  if (result.success && result.session) {
-    currentSession = result.session
-    return { session: currentSession }
+  if (!result.success || !result.session) {
+    throw new Error(result.message)
   }
-  return { error: result.message }
+  currentSession = result.session
+  return currentSession
 }
 
 function textResult(text: string) {
@@ -62,9 +56,16 @@ async function withSession<T>(
   fn: (session: EM2Session) => Promise<T>,
 ): Promise<T | ReturnType<typeof errorResult>> {
   try {
-    const r = await ensureLoggedIn()
-    if ('error' in r) return errorResult(`❌ ${r.error}`)
-    return fn(r.session)
+    if (!currentSession?.loggedIn) await forceLogin()
+    try {
+      return await fn(currentSession!)
+    } catch (error) {
+      if (error instanceof SessionExpiredError) {
+        const freshSession = await forceLogin()
+        return await fn(freshSession)
+      }
+      throw error
+    }
   } catch (error) {
     return errorResult(
       `❌ ${error instanceof Error ? error.message : String(error)}`,
@@ -78,10 +79,19 @@ server.tool(
   'em2_login',
   '登录 EM2 系统。自动处理验证码，无需手动输入。如果已有有效 session 则跳过登录。',
   {},
-  () =>
-    withSession(async (session) =>
-      textResult(`✅ 已登录 EM2（用户: ${session.username}）`),
-    ),
+  async () => {
+    try {
+      if (currentSession?.loggedIn && (await isSessionAlive(currentSession))) {
+        return textResult(`✅ 已登录 EM2（用户: ${currentSession.username}）`)
+      }
+      const session = await forceLogin()
+      return textResult(`✅ 已登录 EM2（用户: ${session.username}）`)
+    } catch (error) {
+      return errorResult(
+        `❌ ${error instanceof Error ? error.message : String(error)}`,
+      )
+    }
+  },
 )
 
 server.tool(

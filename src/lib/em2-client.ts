@@ -6,6 +6,28 @@ import { solveCaptcha } from './captcha'
 import { encryptPassword } from './crypto'
 import { createEM2Fetch } from './http'
 
+export class SessionExpiredError extends Error {
+  constructor() {
+    super('Session expired')
+    this.name = 'SessionExpiredError'
+  }
+}
+
+const AUTH_ERROR_CODE = '7001'
+
+function throwIfAuthError(data: unknown): void {
+  if (data == null || data === '') {
+    throw new SessionExpiredError()
+  }
+  if (
+    typeof data === 'object' &&
+    'errorCode' in data &&
+    (data as Record<string, unknown>).errorCode === AUTH_ERROR_CODE
+  ) {
+    throw new SessionExpiredError()
+  }
+}
+
 interface PersistedSession {
   baseUrl: string
   cookies: Record<string, string>
@@ -42,8 +64,8 @@ function saveSession(session: EM2Session): void {
 export async function isSessionAlive(session: EM2Session): Promise<boolean> {
   try {
     const api = createEM2Fetch(session)
-    const res = await api.raw('/common/sys/config/get/companyLoginTitle')
-    return res.status === 200
+    const res = await api.raw('/user/currentuser', { retry: 0 })
+    return res.ok
   } catch {
     return false
   }
@@ -145,9 +167,11 @@ export async function apiGet(
   path: string,
 ): Promise<unknown> {
   const api = createEM2Fetch(session)
-  return api(path, {
+  const data = await api(path, {
     headers: { Accept: 'application/json' },
   })
+  throwIfAuthError(data)
+  return data
 }
 
 export async function apiPost(
@@ -156,7 +180,7 @@ export async function apiPost(
   data: Record<string, string>,
 ): Promise<unknown> {
   const api = createEM2Fetch(session)
-  return api(path, {
+  const result = await api(path, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/x-www-form-urlencoded',
@@ -164,6 +188,8 @@ export async function apiPost(
     },
     body: new URLSearchParams(data).toString(),
   })
+  throwIfAuthError(result)
+  return result
 }
 
 export async function apiJsonPost(
@@ -172,7 +198,7 @@ export async function apiJsonPost(
   data: unknown,
 ): Promise<unknown> {
   const api = createEM2Fetch(session)
-  return api(path, {
+  const result = await api(path, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -180,6 +206,8 @@ export async function apiJsonPost(
     },
     body: JSON.stringify(data),
   })
+  throwIfAuthError(result)
+  return result
 }
 
 export async function apiPut(
@@ -189,7 +217,7 @@ export async function apiPut(
   data: unknown,
 ): Promise<unknown> {
   const api = createEM2Fetch(session)
-  return api(`${path}/${id}`, {
+  const result = await api(`${path}/${id}`, {
     method: 'PUT',
     headers: {
       'Content-Type': 'application/json',
@@ -197,6 +225,8 @@ export async function apiPut(
     },
     body: JSON.stringify(data),
   })
+  throwIfAuthError(result)
+  return result
 }
 
 export async function apiPutWithParams(
@@ -206,10 +236,12 @@ export async function apiPutWithParams(
 ): Promise<unknown> {
   const api = createEM2Fetch(session)
   const qs = new URLSearchParams(params).toString()
-  return api(`${path}?${qs}`, {
+  const result = await api(`${path}?${qs}`, {
     method: 'PUT',
     headers: { Accept: 'application/json' },
   })
+  throwIfAuthError(result)
+  return result
 }
 
 export async function apiDelete(
@@ -218,10 +250,12 @@ export async function apiDelete(
   ids: string[],
 ): Promise<unknown> {
   const api = createEM2Fetch(session)
-  return api(`${path}/${ids.join(',')}`, {
+  const result = await api(`${path}/${ids.join(',')}`, {
     method: 'DELETE',
     headers: { Accept: 'application/json' },
   })
+  throwIfAuthError(result)
+  return result
 }
 
 async function getRootOrganId(
