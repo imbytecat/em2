@@ -1,22 +1,22 @@
-import { join } from "path";
-import { readFileSync, writeFileSync, mkdirSync } from "fs";
-import { paths } from "../config/constants";
-import type { EM2Session, PersistedSession } from "../types";
+import { mkdirSync, readFileSync, writeFileSync } from 'fs'
+import { join } from 'path'
+import { paths } from '../config/constants'
+import type { EM2Session, PersistedSession } from '../types'
 
-const SESSION_FILE = join(paths.data, "session.json");
+const SESSION_FILE = join(paths.data, 'session.json')
 
 export function loadSession(): EM2Session | null {
   try {
-    const raw = readFileSync(SESSION_FILE, "utf-8");
-    const persisted: PersistedSession = JSON.parse(raw);
+    const raw = readFileSync(SESSION_FILE, 'utf-8')
+    const persisted: PersistedSession = JSON.parse(raw)
     return {
       baseUrl: persisted.baseUrl,
       cookies: new Map(Object.entries(persisted.cookies)),
       loggedIn: true,
       username: persisted.username,
-    };
+    }
   } catch {
-    return null;
+    return null
   }
 }
 
@@ -26,13 +26,13 @@ export function saveSession(session: EM2Session): void {
     cookies: Object.fromEntries(session.cookies),
     username: session.username,
     savedAt: Date.now(),
-  };
-  mkdirSync(paths.data, { recursive: true });
-  writeFileSync(SESSION_FILE, JSON.stringify(persisted, null, 2));
+  }
+  mkdirSync(paths.data, { recursive: true })
+  writeFileSync(SESSION_FILE, JSON.stringify(persisted, null, 2))
 }
 
 export function clearSession(): void {
   try {
-    writeFileSync(SESSION_FILE, "");
+    writeFileSync(SESSION_FILE, '')
   } catch {}
 }

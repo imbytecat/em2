@@ -1,26 +1,26 @@
-import { ofetch, type $Fetch } from "ofetch";
-import { USER_AGENT } from "../config/constants";
-import type { EM2Session } from "../types";
+import { type $Fetch, ofetch } from 'ofetch'
+import { USER_AGENT } from '../config/constants'
+import type { EM2Session } from '../types'
 
 function serializeCookies(cookies: Map<string, string>): string {
   return Array.from(cookies.entries())
     .map(([k, v]) => `${k}=${v}`)
-    .join("; ");
+    .join('; ')
 }
 
 function parseCookiesFromHeaders(
   headers: Headers,
   cookies: Map<string, string>,
 ): void {
-  const setCookieHeaders = headers.getSetCookie?.() ?? [];
+  const setCookieHeaders = headers.getSetCookie?.() ?? []
   for (const header of setCookieHeaders) {
-    const [nameValue] = header.split(";");
-    if (!nameValue) continue;
-    const eqIndex = nameValue.indexOf("=");
+    const [nameValue] = header.split(';')
+    if (!nameValue) continue
+    const eqIndex = nameValue.indexOf('=')
     if (eqIndex > 0) {
-      const name = nameValue.slice(0, eqIndex).trim();
-      const value = nameValue.slice(eqIndex + 1).trim();
-      cookies.set(name, value);
+      const name = nameValue.slice(0, eqIndex).trim()
+      const value = nameValue.slice(eqIndex + 1).trim()
+      cookies.set(name, value)
     }
   }
 }
@@ -28,17 +28,17 @@ function parseCookiesFromHeaders(
 export function createEM2Fetch(session: EM2Session): $Fetch {
   return ofetch.create({
     baseURL: session.baseUrl,
-    headers: { "User-Agent": USER_AGENT },
-    redirect: "manual",
+    headers: { 'User-Agent': USER_AGENT },
+    redirect: 'manual',
 
     onRequest({ options }) {
       if (session.cookies.size > 0) {
-        options.headers.set("Cookie", serializeCookies(session.cookies));
+        options.headers.set('Cookie', serializeCookies(session.cookies))
       }
     },
 
     onResponse({ response }) {
-      parseCookiesFromHeaders(response.headers, session.cookies);
+      parseCookiesFromHeaders(response.headers, session.cookies)
     },
-  });
+  })
 }

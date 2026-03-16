@@ -1,6 +1,6 @@
-import { ofetch } from "ofetch";
-import { CJY_API_URL, CJY_CODETYPE } from "../config/constants";
-import type { ChaojiyingResult } from "../types";
+import { ofetch } from 'ofetch'
+import { CJY_API_URL, CJY_CODETYPE } from '../config/constants'
+import type { ChaojiyingResult } from '../types'
 
 export async function solveCaptcha(
   imageBase64: string,
@@ -14,17 +14,17 @@ export async function solveCaptcha(
     softid,
     codetype: CJY_CODETYPE,
     file_base64: imageBase64,
-  });
+  })
 
   const data = await ofetch<ChaojiyingResult>(CJY_API_URL, {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: body.toString(),
-  });
+  })
 
   if (data.err_no !== 0) {
-    throw new Error(`超级鹰识别失败: ${data.err_str} (code: ${data.err_no})`);
+    throw new Error(`超级鹰识别失败: ${data.err_str} (code: ${data.err_no})`)
   }
 
-  return data.pic_str;
+  return data.pic_str
 }
