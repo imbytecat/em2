@@ -99,6 +99,15 @@ async function getWeekReport(session: EM2Session, id: string) {
   return apiGet(session, `/week/report/${id}`)
 }
 
+async function getWeekReportRows(session: EM2Session, reportId: string) {
+  const result = (await apiJsonPost(
+    session,
+    `/weekReportList/${reportId}/list/query`,
+    { gridtype: 'EXTJS', pagination: false, page: 1, start: 0, limit: 200 },
+  )) as { rows: Array<Record<string, unknown>> }
+  return result.rows ?? []
+}
+
 async function getCurrentUser(session: EM2Session) {
   if (session.cachedUser) return session.cachedUser
   const user = await apiGet(session, '/user/currentuser')
@@ -159,9 +168,12 @@ export async function updateWeekReport(
   id: string,
   input: WeekReportInput,
 ) {
-  const existing = (await getWeekReport(session, id)) as {
-    model: Record<string, unknown>
-  }
+  const [existing, existingRows] = await Promise.all([
+    getWeekReport(session, id) as Promise<{
+      model: Record<string, unknown>
+    }>,
+    getWeekReportRows(session, id),
+  ])
   const entity = existing.model
 
   if (input.year !== undefined) entity.year = input.year
@@ -183,11 +195,14 @@ export async function updateWeekReport(
   entity.planEndDate = dateFromWeek(year, week + 1, 7).getTime()
   entity.title = `${year}年 - 第${week}周工作周报`
 
+  const oldThisRows = existingRows.filter((r) => r.type === 'this')
+  const oldNextRows = existingRows.filter((r) => r.type === 'next')
+
   if (input.thisWeekSchedules) {
     entity.weekReportListThisStoreRows = {
       added: buildDayRows(year, week, 'this', input.thisWeekSchedules),
       updated: [],
-      removed: [],
+      removed: oldThisRows,
     }
   }
 
@@ -195,7 +210,7 @@ export async function updateWeekReport(
     entity.weekReportListNextStoreRows = {
       added: buildDayRows(year, week, 'next', input.nextWeekSchedules),
       updated: [],
-      removed: [],
+      removed: oldNextRows,
     }
   }
 
