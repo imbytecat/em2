@@ -106,28 +106,33 @@ describe('getISOYearWeek', () => {
 })
 
 describe('buildDayRows', () => {
-  test('only builds rows for provided non-empty schedules', () => {
+  test('builds 7 day rows and fills missing schedules as empty strings', () => {
     const rows = buildDayRows(2026, 12, 'this', {
       1: '完成接口联调',
       5: '发布回归',
     })
 
-    expect(rows.length).toBe(2)
+    expect(rows.length).toBe(7)
     expect(rows[0]).toMatchObject({
       type: 'this',
       dayOfWeek: 1,
       schedule: '完成接口联调',
     })
-    expect(rows[1]).toMatchObject({
+    expect(rows[4]).toMatchObject({
       type: 'this',
       dayOfWeek: 5,
       schedule: '发布回归',
+    })
+    expect(rows[1]).toMatchObject({
+      type: 'this',
+      dayOfWeek: 2,
+      schedule: '',
     })
   })
 })
 
 describe('week report payloads', () => {
-  test('createWeekReport sends non-empty day entries', async () => {
+  test('createWeekReport sends full 7-day entries with normalized schedules', async () => {
     const session = createSession()
     apiGetMock.mockResolvedValue({ id: 'u-1', name: 'tester' })
 
@@ -154,12 +159,19 @@ describe('week report payloads', () => {
       },
     ]
     expect(path).toBe('/week/report')
-    expect(
-      payload.weekReportListThisStoreRows.added.map((r) => r.schedule),
-    ).toEqual(['完成 A', '完成 B'])
-    expect(
-      payload.weekReportListNextStoreRows.added.map((r) => r.schedule),
-    ).toEqual(['计划 C'])
+    expect(payload.weekReportListThisStoreRows.added.length).toBe(7)
+    expect(payload.weekReportListThisStoreRows.added[0]?.schedule).toBe(
+      '完成 A',
+    )
+    expect(payload.weekReportListThisStoreRows.added[1]?.schedule).toBe('')
+    expect(payload.weekReportListThisStoreRows.added[4]?.schedule).toBe(
+      '完成 B',
+    )
+    expect(payload.weekReportListNextStoreRows.added.length).toBe(7)
+    expect(payload.weekReportListNextStoreRows.added[0]?.schedule).toBe(
+      '计划 C',
+    )
+    expect(payload.weekReportListNextStoreRows.added[1]?.schedule).toBe('')
   })
 
   test('updateWeekReport replaces rows and can clear existing entries', async () => {
@@ -177,12 +189,25 @@ describe('week report payloads', () => {
       }
       return { id: 'u-1', name: 'tester' }
     })
-    apiJsonPostMock.mockResolvedValue({
-      rows: [
-        { id: 'this-old-1', type: 'this' },
-        { id: 'this-old-2', type: 'this' },
-        { id: 'next-old-1', type: 'next' },
-      ],
+    apiJsonPostMock.mockImplementation(async (_s, _path, data) => {
+      const payload = data as {
+        filterModel?: Array<{
+          field?: string
+          filters?: Array<{ term?: string }>
+        }>
+      }
+      const type = payload.filterModel?.[0]?.filters?.[0]?.term
+      if (type === 'this') {
+        return {
+          rows: [
+            { id: 'this-old-1', type: 'this' },
+            { id: 'this-old-2', type: 'this' },
+          ],
+        }
+      }
+      return {
+        rows: [{ id: 'next-old-1', type: 'next' }],
+      }
     })
 
     await updateWeekReport(session, 'r-1', {
@@ -213,14 +238,22 @@ describe('week report payloads', () => {
 
     expect(putPath).toBe('/week/report')
     expect(id).toBe('r-1')
-    expect(payload.weekReportListThisStoreRows.added).toEqual([])
+    expect(payload.weekReportListThisStoreRows.added).toHaveLength(7)
+    expect(
+      payload.weekReportListThisStoreRows.added.every((row) =>
+        typeof row === 'object' && row !== null
+          ? (row as { schedule?: string }).schedule === ''
+          : false,
+      ),
+    ).toBe(true)
     expect(payload.weekReportListThisStoreRows.removed).toEqual([
       { id: 'this-old-1', type: 'this' },
       { id: 'this-old-2', type: 'this' },
     ])
-    expect(
-      payload.weekReportListNextStoreRows.added.map((r) => r.schedule),
-    ).toEqual(['下周推进 D'])
+    expect(payload.weekReportListNextStoreRows.added).toHaveLength(7)
+    expect(payload.weekReportListNextStoreRows.added[1]?.schedule).toBe(
+      '下周推进 D',
+    )
     expect(payload.weekReportListNextStoreRows.removed).toEqual([
       { id: 'next-old-1', type: 'next' },
     ])
@@ -235,25 +268,40 @@ describe('week report payloads', () => {
         week: 12,
       },
     })
-    apiJsonPostMock.mockResolvedValue({
-      rows: [
-        {
-          id: 'this-old-1',
-          type: 'this',
-          dayOfWeek: 1,
-          schedule: '本周事项 A',
-          datedate: 100,
-          date: '周一/3.16',
-        },
-        {
-          id: 'next-old-1',
-          type: 'next',
-          dayOfWeek: 2,
-          schedule: '下周事项 B',
-          datedate: 200,
-          date: '周二/3.24',
-        },
-      ],
+    apiJsonPostMock.mockImplementation(async (_s, _path, data) => {
+      const payload = data as {
+        filterModel?: Array<{
+          field?: string
+          filters?: Array<{ term?: string }>
+        }>
+      }
+      const type = payload.filterModel?.[0]?.filters?.[0]?.term
+      if (type === 'this') {
+        return {
+          rows: [
+            {
+              id: 'this-old-1',
+              type: 'this',
+              dayOfWeek: 1,
+              schedule: '本周事项 A',
+              datedate: 100,
+              date: '周一/3.16',
+            },
+          ],
+        }
+      }
+      return {
+        rows: [
+          {
+            id: 'next-old-1',
+            type: 'next',
+            dayOfWeek: 2,
+            schedule: '下周事项 B',
+            datedate: 200,
+            date: '周二/3.24',
+          },
+        ],
+      }
     })
 
     await updateWeekReport(session, 'r-2', { week: 13 })
@@ -322,24 +370,24 @@ describe('week report payloads', () => {
         date: '周二/3.24',
       },
     ])
-    expect(payload.weekReportListThisStoreRows.added).toEqual([
-      {
-        type: 'this',
-        dayOfWeek: 1,
-        date: '周一/3.23',
-        schedule: '本周事项 A',
-        datedate: dateFromWeek(2026, 13, 1).getTime(),
-      },
-    ])
-    expect(payload.weekReportListNextStoreRows.added).toEqual([
-      {
-        type: 'next',
-        dayOfWeek: 2,
-        date: '周二/3.31',
-        schedule: '下周事项 B',
-        datedate: dateFromWeek(2026, 14, 2).getTime(),
-      },
-    ])
+    expect(payload.weekReportListThisStoreRows.added).toHaveLength(7)
+    expect(payload.weekReportListThisStoreRows.added[0]).toEqual({
+      type: 'this',
+      dayOfWeek: 1,
+      date: '周一/3.23',
+      schedule: '本周事项 A',
+      datedate: dateFromWeek(2026, 13, 1).getTime(),
+    })
+    expect(payload.weekReportListThisStoreRows.added[1]?.schedule).toBe('')
+    expect(payload.weekReportListNextStoreRows.added).toHaveLength(7)
+    expect(payload.weekReportListNextStoreRows.added[1]).toEqual({
+      type: 'next',
+      dayOfWeek: 2,
+      date: '周二/3.31',
+      schedule: '下周事项 B',
+      datedate: dateFromWeek(2026, 14, 2).getTime(),
+    })
+    expect(payload.weekReportListNextStoreRows.added[0]?.schedule).toBe('')
   })
 
   test('updateWeekReport summary-only edit does not fetch day rows', async () => {
@@ -407,12 +455,14 @@ describe('week report payloads', () => {
     expect(payload.year).toBe(next.year)
     expect(payload.week).toBe(next.week)
     expect(payload.title).toBe(`${next.year}年 - 第${next.week}周工作周报`)
-    expect(payload.weekReportListThisStoreRows.added).toEqual([
+    expect(payload.weekReportListThisStoreRows.added).toHaveLength(7)
+    expect(payload.weekReportListThisStoreRows.added[0]).toEqual(
       expect.objectContaining({ dayOfWeek: 1 }),
-    ])
-    expect(payload.weekReportListNextStoreRows.added).toEqual([
+    )
+    expect(payload.weekReportListNextStoreRows.added).toHaveLength(7)
+    expect(payload.weekReportListNextStoreRows.added[0]).toEqual(
       expect.objectContaining({ dayOfWeek: 1 }),
-    ])
+    )
   })
 })
 
@@ -426,7 +476,7 @@ describe('week report api wrappers', () => {
     await deleteWeekReport(session, ['r-3', 'r-4'])
     await submitWeekReport(session, ['r-3', 'r-4'])
 
-    expect(apiJsonPostMock.mock.calls.length).toBe(2)
+    expect(apiJsonPostMock.mock.calls.length).toBe(3)
     expect(apiJsonPostMock.mock.calls[0]?.[1]).toBe('/week/report/query')
     expect(apiJsonPostMock.mock.calls[0]?.[2]).toMatchObject({
       page: 2,
@@ -438,10 +488,25 @@ describe('week report api wrappers', () => {
       '/weekReportList/r-3/list/query',
     )
     expect(apiJsonPostMock.mock.calls[1]?.[2]).toMatchObject({
+      filterModel: [
+        { field: 'type', filters: [{ term: 'this', condition: 'EXACT' }] },
+      ],
       page: 1,
       start: 0,
-      limit: 200,
-      pagination: false,
+      limit: 50,
+      pagination: true,
+    })
+    expect(apiJsonPostMock.mock.calls[2]?.[1]).toBe(
+      '/weekReportList/r-3/list/query',
+    )
+    expect(apiJsonPostMock.mock.calls[2]?.[2]).toMatchObject({
+      filterModel: [
+        { field: 'type', filters: [{ term: 'next', condition: 'EXACT' }] },
+      ],
+      page: 1,
+      start: 0,
+      limit: 50,
+      pagination: true,
     })
 
     expect(apiGetMock.mock.calls.length).toBe(1)

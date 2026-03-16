@@ -151,7 +151,8 @@ server.tool(
   ({ id, includeRows }) =>
     withSession(async (session) => {
       const detail = await getWeekReport(session, id)
-      if (!includeRows) {
+      const shouldIncludeRows = includeRows !== false
+      if (!shouldIncludeRows) {
         return textResult(JSON.stringify(detail, null, 2))
       }
 

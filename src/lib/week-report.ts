@@ -49,6 +49,17 @@ export function getISOYearWeek(date: Date = new Date()): {
   return { year: thursday.getFullYear(), week }
 }
 
+export function getISOWeeksInYear(year: number): number {
+  return getISOYearWeek(new Date(year, 11, 28)).week
+}
+
+function assertValidISOWeek(year: number, week: number): void {
+  const maxWeek = getISOWeeksInYear(year)
+  if (week < 1 || week > maxWeek) {
+    throw new Error(`无效周次: ${year} 年最多 ${maxWeek} 周，收到第 ${week} 周`)
+  }
+}
+
 export interface WeekReportDayRow {
   type: 'this' | 'next'
   dayOfWeek: number
@@ -65,10 +76,7 @@ function normalizeSchedules(
   for (let day = 1; day <= 7; day++) {
     const raw = schedules[day]
     if (raw === undefined) continue
-    const trimmed = raw.trim()
-    if (trimmed.length > 0) {
-      normalized[day] = trimmed
-    }
+    normalized[day] = raw.trim()
   }
   return normalized
 }
@@ -111,8 +119,7 @@ export function buildDayRows(
 
   const rows: WeekReportDayRow[] = []
   for (let dayOfWeek = 1; dayOfWeek <= 7; dayOfWeek++) {
-    const schedule = schedules[dayOfWeek]
-    if (schedule === undefined) continue
+    const schedule = schedules[dayOfWeek] ?? ''
     const d = dateFromWeek(year, actualWeek, dayOfWeek)
     const dateLabel = `${dayNames[dayOfWeek - 1]}/${d.getMonth() + 1}.${d.getDate()}`
     rows.push({
@@ -142,6 +149,16 @@ export async function listWeekReports(
   limit = 10,
 ) {
   return apiJsonPost(session, '/week/report/query', {
+    query: null,
+    dateFilters: [
+      {
+        field: 'creationDate',
+        type: 'ALL',
+        startDate: null,
+        endDate: null,
+      },
+    ],
+    filterModel: [],
     gridtype: 'EXTJS',
     pagination: true,
     page,
@@ -155,12 +172,50 @@ export async function getWeekReport(session: EM2Session, id: string) {
 }
 
 export async function getWeekReportRows(session: EM2Session, reportId: string) {
+  const [thisRows, nextRows] = await Promise.all([
+    queryWeekReportRowsByType(session, reportId, 'this', 50),
+    queryWeekReportRowsByType(session, reportId, 'next', 50),
+  ])
+  return [...thisRows, ...nextRows]
+}
+
+async function queryWeekReportRowsByType(
+  session: EM2Session,
+  reportId: string,
+  type: 'this' | 'next',
+  limit = 50,
+) {
   const result = (await apiJsonPost(
     session,
     `/weekReportList/${reportId}/list/query`,
-    { gridtype: 'EXTJS', pagination: false, page: 1, start: 0, limit: 200 },
+    {
+      filterModel: [
+        {
+          field: 'type',
+          filters: [{ term: type, condition: 'EXACT' }],
+        },
+      ],
+      query: null,
+      gridtype: 'EXTJS',
+      pagination: true,
+      page: 1,
+      start: 0,
+      limit,
+    },
   )) as { rows: Array<Record<string, unknown>> }
   return result.rows ?? []
+}
+
+async function getLastWeekModel(
+  session: EM2Session,
+  year: number,
+  week: number,
+  ownerId: string,
+) {
+  return apiGet(
+    session,
+    `/week/report/getLastWeekModel/${year}/${week}/${ownerId}`,
+  )
 }
 
 async function getCurrentUser(session: EM2Session) {
@@ -177,6 +232,7 @@ export async function createWeekReport(
   const current = getISOYearWeek()
   const year = input.year ?? current.year
   const week = input.week ?? current.week
+  assertValidISOWeek(year, week)
 
   const startDate = dateFromWeek(year, week, 1)
   const endDate = dateFromWeek(year, week, 7)
@@ -186,10 +242,24 @@ export async function createWeekReport(
   const planEndDate = dateFromWeek(year, week + 1, 7)
 
   const owner = await getCurrentUser(session)
+  const ownerRecord =
+    owner && typeof owner === 'object' ? (owner as Record<string, unknown>) : {}
+  const ownerId = typeof ownerRecord.id === 'string' ? ownerRecord.id : ''
+  const lastWeekModel = ownerId
+    ? ((await getLastWeekModel(session, year, week, ownerId)) as {
+        model?: Record<string, unknown> | null
+      })
+    : null
   const thisWeekSchedules = normalizeSchedules(input.thisWeekSchedules)
   const nextWeekSchedules = normalizeSchedules(input.nextWeekSchedules)
 
+  const templateEntity =
+    lastWeekModel?.model && typeof lastWeekModel.model === 'object'
+      ? lastWeekModel.model
+      : {}
+
   const entity = {
+    ...templateEntity,
     formCode: 'WeekReport',
     owner,
     visibleRangeType: 'PARENTS',
@@ -251,6 +321,7 @@ export async function updateWeekReport(
 
   const year = entity.year as number
   const week = entity.week as number
+  assertValidISOWeek(year, week)
   const nextMon = dateFromWeek(year, week + 1, 1)
   const plan = getISOYearWeek(nextMon)
 
