@@ -98,8 +98,9 @@ async function createSession(baseUrl: string): Promise<EM2Session> {
 
 async function getCaptcha(session: EM2Session): Promise<string> {
   const api = createEM2Fetch(session)
-  const buffer = await api(`/validateCode.jpg?t=${Date.now()}`, {
+  const buffer = await api('/validateCode.jpg', {
     responseType: 'arrayBuffer',
+    query: { t: Date.now() },
   })
   return Buffer.from(buffer).toString('base64')
 }
@@ -236,10 +237,10 @@ export async function apiPutWithParams(
   path: string,
   params: Record<string, string>,
 ): Promise<unknown> {
-  const qs = new URLSearchParams(params).toString()
-  return requestWithAuth(session, `${path}?${qs}`, {
+  return requestWithAuth(session, path, {
     method: 'PUT',
     headers: { Accept: 'application/json' },
+    query: params,
   })
 }
 
