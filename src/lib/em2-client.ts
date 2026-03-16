@@ -32,13 +32,13 @@ export async function createSession(baseUrl: string): Promise<EM2Session> {
 
 export async function getCaptcha(session: EM2Session): Promise<CaptchaResult> {
   const api = createEM2Fetch(session)
-  const res = await api.raw(`/validateCode.jpg?t=${Date.now()}`)
+  const buffer = await api(`/validateCode.jpg?t=${Date.now()}`, {
+    responseType: 'arrayBuffer',
+  })
 
-  const buffer = await res.arrayBuffer()
   const base64 = Buffer.from(buffer).toString('base64')
-  const contentType = res.headers.get('content-type') ?? 'image/jpeg'
 
-  return { imageBase64: base64, mimeType: contentType, session }
+  return { imageBase64: base64, mimeType: 'image/jpeg', session }
 }
 
 export async function login(
