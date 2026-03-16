@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { dateFromWeek, getISOYearWeek } from '../lib/week-report'
+import { dateFromWeek, getISOYearWeek } from '@/lib/week-report'
 
 function fmt(date: Date): string {
   const y = date.getFullYear()

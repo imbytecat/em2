@@ -1,6 +1,6 @@
 import { ofetch } from 'ofetch'
-import { CJY_API_URL, CJY_CODETYPE } from '../config'
-import type { ChaojiyingResult } from '../types'
+import { CJY_API_URL, CJY_CODETYPE } from '@/config'
+import type { ChaojiyingResult } from '@/types'
 
 export async function solveCaptcha(
   imageBase64: string,

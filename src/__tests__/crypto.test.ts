@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import { encryptPassword } from '../lib/crypto'
+import { encryptPassword } from '@/lib/crypto'
 
 describe('encryptPassword', () => {
   it('returns a non-empty base64 string', () => {

@@ -1,4 +1,4 @@
-import type { EM2Session } from '../types'
+import type { EM2Session } from '@/types'
 import {
   apiDelete,
   apiGet,

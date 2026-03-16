@@ -1,6 +1,6 @@
 import { type $Fetch, ofetch } from 'ofetch'
-import { USER_AGENT } from '../config'
-import type { EM2Session } from '../types'
+import { USER_AGENT } from '@/config'
+import type { EM2Session } from '@/types'
 
 function serializeCookies(cookies: Map<string, string>): string {
   return Array.from(cookies.entries())
