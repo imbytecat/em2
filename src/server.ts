@@ -4,8 +4,6 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod'
 import { APP_NAME, APP_VERSION, env } from './config'
 import {
-  apiGet,
-  apiPost,
   autoLogin,
   isSessionAlive,
   loadSession,
@@ -14,6 +12,8 @@ import {
 import {
   createWeekReport,
   deleteWeekReport,
+  getWeekReport,
+  getWeekReportRows,
   listWeekReports,
   submitWeekReport,
   updateWeekReport,
@@ -57,8 +57,12 @@ async function withSession<T>(
 ): Promise<T | ReturnType<typeof errorResult>> {
   try {
     if (!currentSession?.loggedIn) await forceLogin()
+    const session = currentSession
+    if (!session) {
+      throw new Error('登录状态不可用，请重试')
+    }
     try {
-      return await fn(currentSession!)
+      return await fn(session)
     } catch (error) {
       if (error instanceof SessionExpiredError) {
         const freshSession = await forceLogin()
@@ -92,27 +96,6 @@ server.tool(
       )
     }
   },
-)
-
-server.tool(
-  'em2_api_request',
-  '向 EM2 系统发送已认证的 API 请求。如果未登录会自动登录。',
-  {
-    method: z.enum(['GET', 'POST']).describe('HTTP 方法'),
-    path: z.string().describe('API 路径，如 /common/sys/config/get/xxx'),
-    data: z
-      .record(z.string(), z.string())
-      .optional()
-      .describe('POST 请求的表单数据（键值对）'),
-  },
-  ({ method, path, data }) =>
-    withSession(async (session) => {
-      const result =
-        method === 'GET'
-          ? await apiGet(session, path)
-          : await apiPost(session, path, data ?? {})
-      return textResult(JSON.stringify(result, null, 2))
-    }),
 )
 
 server.tool(
@@ -152,6 +135,33 @@ server.tool(
           2,
         ),
       )
+    }),
+)
+
+server.tool(
+  'em2_week_report_get',
+  '按 ID 查询周报详情。默认附带明细条目（rows），用于核对新增/修改后的实际内容。',
+  {
+    id: z.string().describe('周报 ID（从 list 接口获取）'),
+    includeRows: z
+      .boolean()
+      .default(true)
+      .describe('是否附带周报明细条目，默认 true'),
+  },
+  ({ id, includeRows }) =>
+    withSession(async (session) => {
+      const detail = await getWeekReport(session, id)
+      if (!includeRows) {
+        return textResult(JSON.stringify(detail, null, 2))
+      }
+
+      const rows = await getWeekReportRows(session, id)
+      const payload =
+        detail && typeof detail === 'object'
+          ? { ...(detail as Record<string, unknown>), rows }
+          : { detail, rows }
+
+      return textResult(JSON.stringify(payload, null, 2))
     }),
 )
 

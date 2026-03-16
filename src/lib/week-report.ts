@@ -1,11 +1,11 @@
-import type { EM2Session } from '@/types'
 import {
   apiDelete,
   apiGet,
   apiJsonPost,
   apiPut,
   apiPutWithParams,
-} from './em2-client'
+} from '@/lib/em2-client'
+import type { EM2Session } from '@/types'
 
 export function dateFromWeek(
   year: number,
@@ -49,27 +49,82 @@ export function getISOYearWeek(date: Date = new Date()): {
   return { year: thursday.getFullYear(), week }
 }
 
-function buildDayRows(
+export interface WeekReportDayRow {
+  type: 'this' | 'next'
+  dayOfWeek: number
+  datedate: number
+  date: string
+  schedule: string
+}
+
+function normalizeSchedules(
+  schedules: Record<number, string> | undefined,
+): Record<number, string> {
+  if (!schedules) return {}
+  const normalized: Record<number, string> = {}
+  for (let day = 1; day <= 7; day++) {
+    const raw = schedules[day]
+    if (raw === undefined) continue
+    const trimmed = raw.trim()
+    if (trimmed.length > 0) {
+      normalized[day] = trimmed
+    }
+  }
+  return normalized
+}
+
+function pickSchedulesFromRows(
+  rows: Array<Record<string, unknown>>,
+): Record<number, string> {
+  const schedules: Record<number, string> = {}
+
+  for (const row of rows) {
+    const rawDay = row.dayOfWeek
+    const dayOfWeek =
+      typeof rawDay === 'number'
+        ? rawDay
+        : typeof rawDay === 'string'
+          ? Number(rawDay)
+          : NaN
+
+    if (!Number.isInteger(dayOfWeek) || dayOfWeek < 1 || dayOfWeek > 7) {
+      continue
+    }
+
+    const schedule = row.schedule
+    if (typeof schedule === 'string') {
+      schedules[dayOfWeek] = schedule
+    }
+  }
+
+  return schedules
+}
+
+export function buildDayRows(
   year: number,
   week: number,
   type: 'this' | 'next',
   schedules: Record<number, string>,
-): object[] {
+): WeekReportDayRow[] {
   const dayNames = ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
   const actualWeek = type === 'next' ? week + 1 : week
 
-  return Array.from({ length: 7 }, (_, i) => {
-    const dayOfWeek = i + 1
+  const rows: WeekReportDayRow[] = []
+  for (let dayOfWeek = 1; dayOfWeek <= 7; dayOfWeek++) {
+    const schedule = schedules[dayOfWeek]
+    if (schedule === undefined) continue
     const d = dateFromWeek(year, actualWeek, dayOfWeek)
-    const dateLabel = `${dayNames[i]}/${d.getMonth() + 1}.${d.getDate()}`
-    return {
+    const dateLabel = `${dayNames[dayOfWeek - 1]}/${d.getMonth() + 1}.${d.getDate()}`
+    rows.push({
       type,
       dayOfWeek,
       datedate: d.getTime(),
       date: dateLabel,
-      schedule: schedules[dayOfWeek] ?? '',
-    }
-  })
+      schedule,
+    })
+  }
+
+  return rows
 }
 
 export interface WeekReportInput {
@@ -95,11 +150,11 @@ export async function listWeekReports(
   })
 }
 
-async function getWeekReport(session: EM2Session, id: string) {
+export async function getWeekReport(session: EM2Session, id: string) {
   return apiGet(session, `/week/report/${id}`)
 }
 
-async function getWeekReportRows(session: EM2Session, reportId: string) {
+export async function getWeekReportRows(session: EM2Session, reportId: string) {
   const result = (await apiJsonPost(
     session,
     `/weekReportList/${reportId}/list/query`,
@@ -131,6 +186,8 @@ export async function createWeekReport(
   const planEndDate = dateFromWeek(year, week + 1, 7)
 
   const owner = await getCurrentUser(session)
+  const thisWeekSchedules = normalizeSchedules(input.thisWeekSchedules)
+  const nextWeekSchedules = normalizeSchedules(input.nextWeekSchedules)
 
   const entity = {
     formCode: 'WeekReport',
@@ -149,12 +206,12 @@ export async function createWeekReport(
     weekSummary: input.weekSummary ?? '',
     projectProgress: input.projectProgress ?? '',
     weekReportListThisStoreRows: {
-      added: buildDayRows(year, week, 'this', input.thisWeekSchedules ?? {}),
+      added: buildDayRows(year, week, 'this', thisWeekSchedules),
       updated: [],
       removed: [],
     },
     weekReportListNextStoreRows: {
-      added: buildDayRows(year, week, 'next', input.nextWeekSchedules ?? {}),
+      added: buildDayRows(year, week, 'next', nextWeekSchedules),
       updated: [],
       removed: [],
     },
@@ -168,16 +225,26 @@ export async function updateWeekReport(
   id: string,
   input: WeekReportInput,
 ) {
-  const [existing, existingRows] = await Promise.all([
-    getWeekReport(session, id) as Promise<{
-      model: Record<string, unknown>
-    }>,
-    getWeekReportRows(session, id),
-  ])
+  const existing = (await getWeekReport(session, id)) as {
+    model: Record<string, unknown>
+  }
   const entity = existing.model
 
-  if (input.year !== undefined) entity.year = input.year
-  if (input.week !== undefined) entity.week = input.week
+  const originalYear = entity.year as number
+  const originalWeek = entity.week as number
+  const targetYear = input.year ?? originalYear
+  const targetWeek = input.week ?? originalWeek
+  const yearChanged = targetYear !== originalYear
+  const weekChanged = targetWeek !== originalWeek
+  const weekOrYearChanged = yearChanged || weekChanged
+  const needsRowData =
+    input.thisWeekSchedules !== undefined ||
+    input.nextWeekSchedules !== undefined ||
+    weekOrYearChanged
+  const existingRows = needsRowData ? await getWeekReportRows(session, id) : []
+
+  if (input.year !== undefined) entity.year = targetYear
+  if (input.week !== undefined) entity.week = targetWeek
   if (input.weekSummary !== undefined) entity.weekSummary = input.weekSummary
   if (input.projectProgress !== undefined)
     entity.projectProgress = input.projectProgress
@@ -198,17 +265,25 @@ export async function updateWeekReport(
   const oldThisRows = existingRows.filter((r) => r.type === 'this')
   const oldNextRows = existingRows.filter((r) => r.type === 'next')
 
-  if (input.thisWeekSchedules) {
+  if (input.thisWeekSchedules !== undefined || weekOrYearChanged) {
+    const thisWeekSchedules =
+      input.thisWeekSchedules !== undefined
+        ? normalizeSchedules(input.thisWeekSchedules)
+        : pickSchedulesFromRows(oldThisRows)
     entity.weekReportListThisStoreRows = {
-      added: buildDayRows(year, week, 'this', input.thisWeekSchedules),
+      added: buildDayRows(year, week, 'this', thisWeekSchedules),
       updated: [],
       removed: oldThisRows,
     }
   }
 
-  if (input.nextWeekSchedules) {
+  if (input.nextWeekSchedules !== undefined || weekOrYearChanged) {
+    const nextWeekSchedules =
+      input.nextWeekSchedules !== undefined
+        ? normalizeSchedules(input.nextWeekSchedules)
+        : pickSchedulesFromRows(oldNextRows)
     entity.weekReportListNextStoreRows = {
-      added: buildDayRows(year, week, 'next', input.nextWeekSchedules),
+      added: buildDayRows(year, week, 'next', nextWeekSchedules),
       updated: [],
       removed: oldNextRows,
     }

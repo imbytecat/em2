@@ -1,5 +1,51 @@
-import { describe, expect, test } from 'bun:test'
-import { dateFromWeek, getISOYearWeek } from '@/lib/week-report'
+import { beforeEach, describe, expect, mock, test } from 'bun:test'
+import type { EM2Session } from '@/types'
+
+const apiDeleteMock = mock<
+  (session: EM2Session, path: string, ids: string[]) => Promise<unknown>
+>(async () => ({ status: 'success' }))
+const apiGetMock = mock<
+  (session: EM2Session, path: string) => Promise<unknown>
+>(async () => ({}))
+const apiJsonPostMock = mock<
+  (session: EM2Session, path: string, data: unknown) => Promise<unknown>
+>(async () => ({ status: 'success' }))
+const apiPutMock = mock<
+  (
+    session: EM2Session,
+    path: string,
+    id: string,
+    data: unknown,
+  ) => Promise<unknown>
+>(async () => ({ status: 'success' }))
+const apiPutWithParamsMock = mock<
+  (
+    session: EM2Session,
+    path: string,
+    params: Record<string, string>,
+  ) => Promise<unknown>
+>(async () => ({ status: 'success' }))
+
+mock.module('@/lib/em2-client', () => ({
+  apiDelete: apiDeleteMock,
+  apiGet: apiGetMock,
+  apiJsonPost: apiJsonPostMock,
+  apiPut: apiPutMock,
+  apiPutWithParams: apiPutWithParamsMock,
+}))
+
+const {
+  buildDayRows,
+  createWeekReport,
+  dateFromWeek,
+  deleteWeekReport,
+  getWeekReport,
+  getWeekReportRows,
+  getISOYearWeek,
+  listWeekReports,
+  submitWeekReport,
+  updateWeekReport,
+} = await import('@/lib/week-report')
 
 function fmt(date: Date): string {
   const y = date.getFullYear()
@@ -7,6 +53,22 @@ function fmt(date: Date): string {
   const d = String(date.getDate()).padStart(2, '0')
   return `${y}-${m}-${d}`
 }
+
+function createSession(): EM2Session {
+  return {
+    baseUrl: 'https://example.com',
+    cookies: new Map<string, string>(),
+    loggedIn: true,
+  }
+}
+
+beforeEach(() => {
+  apiDeleteMock.mockClear()
+  apiGetMock.mockClear()
+  apiJsonPostMock.mockClear()
+  apiPutMock.mockClear()
+  apiPutWithParamsMock.mockClear()
+})
 
 describe('dateFromWeek', () => {
   const cases = [
@@ -41,4 +103,361 @@ describe('getISOYearWeek', () => {
       expect(getISOYearWeek(input)).toEqual(expected)
     })
   }
+})
+
+describe('buildDayRows', () => {
+  test('only builds rows for provided non-empty schedules', () => {
+    const rows = buildDayRows(2026, 12, 'this', {
+      1: '完成接口联调',
+      5: '发布回归',
+    })
+
+    expect(rows.length).toBe(2)
+    expect(rows[0]).toMatchObject({
+      type: 'this',
+      dayOfWeek: 1,
+      schedule: '完成接口联调',
+    })
+    expect(rows[1]).toMatchObject({
+      type: 'this',
+      dayOfWeek: 5,
+      schedule: '发布回归',
+    })
+  })
+})
+
+describe('week report payloads', () => {
+  test('createWeekReport sends non-empty day entries', async () => {
+    const session = createSession()
+    apiGetMock.mockResolvedValue({ id: 'u-1', name: 'tester' })
+
+    await createWeekReport(session, {
+      year: 2026,
+      week: 12,
+      thisWeekSchedules: { 1: '  完成 A  ', 2: '   ', 5: '完成 B' },
+      nextWeekSchedules: { 1: '计划 C' },
+      weekSummary: '总结',
+      projectProgress: '进展',
+    })
+
+    expect(apiJsonPostMock.mock.calls.length).toBe(1)
+    const call = apiJsonPostMock.mock.calls[0]
+    expect(call).toBeDefined()
+    if (!call) throw new Error('apiJsonPost not called')
+
+    const [_, path, payload] = call as [
+      EM2Session,
+      string,
+      {
+        weekReportListThisStoreRows: { added: Array<{ schedule: string }> }
+        weekReportListNextStoreRows: { added: Array<{ schedule: string }> }
+      },
+    ]
+    expect(path).toBe('/week/report')
+    expect(
+      payload.weekReportListThisStoreRows.added.map((r) => r.schedule),
+    ).toEqual(['完成 A', '完成 B'])
+    expect(
+      payload.weekReportListNextStoreRows.added.map((r) => r.schedule),
+    ).toEqual(['计划 C'])
+  })
+
+  test('updateWeekReport replaces rows and can clear existing entries', async () => {
+    const session = createSession()
+    apiGetMock.mockImplementation(async (_s, path) => {
+      if (path === '/week/report/r-1') {
+        return {
+          model: {
+            id: 'r-1',
+            year: 2026,
+            week: 12,
+            weekSummary: 'old',
+          },
+        }
+      }
+      return { id: 'u-1', name: 'tester' }
+    })
+    apiJsonPostMock.mockResolvedValue({
+      rows: [
+        { id: 'this-old-1', type: 'this' },
+        { id: 'this-old-2', type: 'this' },
+        { id: 'next-old-1', type: 'next' },
+      ],
+    })
+
+    await updateWeekReport(session, 'r-1', {
+      thisWeekSchedules: {},
+      nextWeekSchedules: { 2: '  下周推进 D  ' },
+    })
+
+    expect(apiPutMock.mock.calls.length).toBe(1)
+    const call = apiPutMock.mock.calls[0]
+    expect(call).toBeDefined()
+    if (!call) throw new Error('apiPut not called')
+
+    const [__, putPath, id, payload] = call as [
+      EM2Session,
+      string,
+      string,
+      {
+        weekReportListThisStoreRows: {
+          added: unknown[]
+          removed: Array<{ id: string; type: string }>
+        }
+        weekReportListNextStoreRows: {
+          added: Array<{ schedule: string }>
+          removed: Array<{ id: string; type: string }>
+        }
+      },
+    ]
+
+    expect(putPath).toBe('/week/report')
+    expect(id).toBe('r-1')
+    expect(payload.weekReportListThisStoreRows.added).toEqual([])
+    expect(payload.weekReportListThisStoreRows.removed).toEqual([
+      { id: 'this-old-1', type: 'this' },
+      { id: 'this-old-2', type: 'this' },
+    ])
+    expect(
+      payload.weekReportListNextStoreRows.added.map((r) => r.schedule),
+    ).toEqual(['下周推进 D'])
+    expect(payload.weekReportListNextStoreRows.removed).toEqual([
+      { id: 'next-old-1', type: 'next' },
+    ])
+  })
+
+  test('updateWeekReport rebuilds day rows when only week changes', async () => {
+    const session = createSession()
+    apiGetMock.mockResolvedValue({
+      model: {
+        id: 'r-2',
+        year: 2026,
+        week: 12,
+      },
+    })
+    apiJsonPostMock.mockResolvedValue({
+      rows: [
+        {
+          id: 'this-old-1',
+          type: 'this',
+          dayOfWeek: 1,
+          schedule: '本周事项 A',
+          datedate: 100,
+          date: '周一/3.16',
+        },
+        {
+          id: 'next-old-1',
+          type: 'next',
+          dayOfWeek: 2,
+          schedule: '下周事项 B',
+          datedate: 200,
+          date: '周二/3.24',
+        },
+      ],
+    })
+
+    await updateWeekReport(session, 'r-2', { week: 13 })
+
+    expect(apiPutMock.mock.calls.length).toBe(1)
+    const call = apiPutMock.mock.calls[0]
+    expect(call).toBeDefined()
+    if (!call) throw new Error('apiPut not called')
+
+    const payload = call[3] as {
+      title: string
+      weekReportListThisStoreRows: {
+        added: Array<{
+          type: string
+          dayOfWeek: number
+          schedule: string
+          date: string
+          datedate: number
+        }>
+        removed: Array<{
+          id: string
+          type: string
+          dayOfWeek: number
+          schedule: string
+          date: string
+          datedate: number
+        }>
+      }
+      weekReportListNextStoreRows: {
+        added: Array<{
+          type: string
+          dayOfWeek: number
+          schedule: string
+          date: string
+          datedate: number
+        }>
+        removed: Array<{
+          id: string
+          type: string
+          dayOfWeek: number
+          schedule: string
+          date: string
+          datedate: number
+        }>
+      }
+    }
+
+    expect(payload.title).toBe('2026年 - 第13周工作周报')
+    expect(payload.weekReportListThisStoreRows.removed).toEqual([
+      {
+        id: 'this-old-1',
+        type: 'this',
+        dayOfWeek: 1,
+        schedule: '本周事项 A',
+        datedate: 100,
+        date: '周一/3.16',
+      },
+    ])
+    expect(payload.weekReportListNextStoreRows.removed).toEqual([
+      {
+        id: 'next-old-1',
+        type: 'next',
+        dayOfWeek: 2,
+        schedule: '下周事项 B',
+        datedate: 200,
+        date: '周二/3.24',
+      },
+    ])
+    expect(payload.weekReportListThisStoreRows.added).toEqual([
+      {
+        type: 'this',
+        dayOfWeek: 1,
+        date: '周一/3.23',
+        schedule: '本周事项 A',
+        datedate: dateFromWeek(2026, 13, 1).getTime(),
+      },
+    ])
+    expect(payload.weekReportListNextStoreRows.added).toEqual([
+      {
+        type: 'next',
+        dayOfWeek: 2,
+        date: '周二/3.31',
+        schedule: '下周事项 B',
+        datedate: dateFromWeek(2026, 14, 2).getTime(),
+      },
+    ])
+  })
+
+  test('updateWeekReport summary-only edit does not fetch day rows', async () => {
+    const session = createSession()
+    apiGetMock.mockResolvedValue({
+      model: {
+        id: 'r-5',
+        year: 2026,
+        week: 12,
+        weekSummary: '旧总结',
+      },
+    })
+
+    await updateWeekReport(session, 'r-5', {
+      weekSummary: '新总结',
+    })
+
+    expect(apiJsonPostMock.mock.calls.length).toBe(0)
+    expect(apiPutMock.mock.calls.length).toBe(1)
+    const call = apiPutMock.mock.calls[0]
+    expect(call).toBeDefined()
+    if (!call) throw new Error('apiPut not called')
+
+    const payload = call[3] as {
+      weekSummary: string
+      weekReportListThisStoreRows?: unknown
+      weekReportListNextStoreRows?: unknown
+    }
+    expect(payload.weekSummary).toBe('新总结')
+    expect(payload.weekReportListThisStoreRows).toBeUndefined()
+    expect(payload.weekReportListNextStoreRows).toBeUndefined()
+  })
+
+  test('createWeekReport supports using this year next week input', async () => {
+    const session = createSession()
+    apiGetMock.mockResolvedValue({ id: 'u-1', name: 'tester' })
+
+    const now = new Date()
+    const sevenDaysLater = new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      now.getDate() + 7,
+    )
+    const next = getISOYearWeek(sevenDaysLater)
+
+    await createWeekReport(session, {
+      year: next.year,
+      week: next.week,
+      thisWeekSchedules: { 1: '未来一周安排验证' },
+      nextWeekSchedules: { 1: '未来两周预排' },
+    })
+
+    expect(apiJsonPostMock.mock.calls.length).toBe(1)
+    const call = apiJsonPostMock.mock.calls[0]
+    expect(call).toBeDefined()
+    if (!call) throw new Error('apiJsonPost not called')
+
+    const payload = call[2] as {
+      year: number
+      week: number
+      title: string
+      weekReportListThisStoreRows: { added: Array<{ dayOfWeek: number }> }
+      weekReportListNextStoreRows: { added: Array<{ dayOfWeek: number }> }
+    }
+    expect(payload.year).toBe(next.year)
+    expect(payload.week).toBe(next.week)
+    expect(payload.title).toBe(`${next.year}年 - 第${next.week}周工作周报`)
+    expect(payload.weekReportListThisStoreRows.added).toEqual([
+      expect.objectContaining({ dayOfWeek: 1 }),
+    ])
+    expect(payload.weekReportListNextStoreRows.added).toEqual([
+      expect.objectContaining({ dayOfWeek: 1 }),
+    ])
+  })
+})
+
+describe('week report api wrappers', () => {
+  test('list/get/getRows/delete/submit use expected EM2 endpoints', async () => {
+    const session = createSession()
+
+    await listWeekReports(session, 2, 15)
+    await getWeekReport(session, 'r-3')
+    await getWeekReportRows(session, 'r-3')
+    await deleteWeekReport(session, ['r-3', 'r-4'])
+    await submitWeekReport(session, ['r-3', 'r-4'])
+
+    expect(apiJsonPostMock.mock.calls.length).toBe(2)
+    expect(apiJsonPostMock.mock.calls[0]?.[1]).toBe('/week/report/query')
+    expect(apiJsonPostMock.mock.calls[0]?.[2]).toMatchObject({
+      page: 2,
+      start: 15,
+      limit: 15,
+      pagination: true,
+    })
+    expect(apiJsonPostMock.mock.calls[1]?.[1]).toBe(
+      '/weekReportList/r-3/list/query',
+    )
+    expect(apiJsonPostMock.mock.calls[1]?.[2]).toMatchObject({
+      page: 1,
+      start: 0,
+      limit: 200,
+      pagination: false,
+    })
+
+    expect(apiGetMock.mock.calls.length).toBe(1)
+    expect(apiGetMock.mock.calls[0]?.[1]).toBe('/week/report/r-3')
+
+    expect(apiDeleteMock.mock.calls.length).toBe(1)
+    expect(apiDeleteMock.mock.calls[0]?.[1]).toBe('/week/report')
+    expect(apiDeleteMock.mock.calls[0]?.[2]).toEqual(['r-3', 'r-4'])
+
+    expect(apiPutWithParamsMock.mock.calls.length).toBe(1)
+    expect(apiPutWithParamsMock.mock.calls[0]?.[1]).toBe(
+      '/week/report/batch/audit/workflow',
+    )
+    expect(apiPutWithParamsMock.mock.calls[0]?.[2]).toEqual({
+      id: 'r-3,r-4',
+      formCode: 'WeekReport',
+    })
+  })
 })
