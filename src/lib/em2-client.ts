@@ -1,11 +1,11 @@
 import { MAX_LOGIN_RETRIES } from '../config/constants'
-import type { CaptchaResult, EM2Session, LoginResult } from '../types'
+import type { EM2Session, LoginResult } from '../types'
 import { solveCaptcha } from './captcha'
 import { encryptPassword } from './crypto'
 import { createEM2Fetch } from './http'
 import { saveSession } from './session'
 
-export { clearSession, loadSession, saveSession } from './session'
+export { loadSession } from './session'
 
 export async function isSessionAlive(session: EM2Session): Promise<boolean> {
   try {
@@ -30,15 +30,12 @@ export async function createSession(baseUrl: string): Promise<EM2Session> {
   return session
 }
 
-export async function getCaptcha(session: EM2Session): Promise<CaptchaResult> {
+export async function getCaptcha(session: EM2Session): Promise<string> {
   const api = createEM2Fetch(session)
   const buffer = await api(`/validateCode.jpg?t=${Date.now()}`, {
     responseType: 'arrayBuffer',
   })
-
-  const base64 = Buffer.from(buffer).toString('base64')
-
-  return { imageBase64: base64, mimeType: 'image/jpeg', session }
+  return Buffer.from(buffer).toString('base64')
 }
 
 export async function login(
@@ -92,13 +89,8 @@ export async function autoLogin(
   for (let attempt = 1; attempt <= MAX_LOGIN_RETRIES; attempt++) {
     try {
       const session = await createSession(baseUrl)
-      const captcha = await getCaptcha(session)
-      const code = await solveCaptcha(
-        captcha.imageBase64,
-        cjyUser,
-        cjyPass,
-        cjySoftid,
-      )
+      const imageBase64 = await getCaptcha(session)
+      const code = await solveCaptcha(imageBase64, cjyUser, cjyPass, cjySoftid)
       const result = await login(session, username, password, code)
 
       if (result.success) return result

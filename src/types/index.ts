@@ -12,17 +12,10 @@ export interface LoginResult {
   session?: EM2Session
 }
 
-export interface CaptchaResult {
-  imageBase64: string
-  mimeType: string
-  session: EM2Session
-}
-
 export interface PersistedSession {
   baseUrl: string
   cookies: Record<string, string>
   username?: string
-  savedAt: number
 }
 
 export interface ChaojiyingResult {

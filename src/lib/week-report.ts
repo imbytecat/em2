@@ -7,7 +7,11 @@ import {
   apiPutWithParams,
 } from './em2-client'
 
-function dateFromWeek(year: number, week: number, dayOfWeek: number): Date {
+export function dateFromWeek(
+  year: number,
+  week: number,
+  dayOfWeek: number,
+): Date {
   const jan4 = new Date(year, 0, 4)
   const dow = jan4.getDay() || 7
   const mondayW1 = new Date(year, 0, 4 - dow + 1)
@@ -91,7 +95,7 @@ export async function listWeekReports(
   })
 }
 
-export async function getWeekReport(session: EM2Session, id: string) {
+async function getWeekReport(session: EM2Session, id: string) {
   return apiGet(session, `/week/report/${id}`)
 }
 
