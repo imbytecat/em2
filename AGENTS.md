@@ -1,218 +1,176 @@
 # AGENTS.md
 
+## Purpose
+Use this file as the repo-specific guide for coding agents working in `em2-cli`.
+
 ## Project Overview
-em2-cli is a Bun-based CLI for EM2 automation.
-It supports direct CLI commands plus an optional MCP mode, and handles encrypted login, captcha solving, session persistence, and EM2 week report APIs.
+`em2-cli` is a Bun + TypeScript CLI for EM2 automation.
+It supports direct CLI commands, MCP stdio mode, MCP HTTP mode, encrypted login, captcha solving, and persisted EM2 sessions.
+The CLI is the main product; MCP is an adapter over the same app/domain logic.
 
 ## Toolchain
-- Runtime manager: `mise` (`mise.toml` uses `bun = "latest"`)
-- Runtime/language: Bun + TypeScript (`type: "module"`)
-- Lint/format: Biome (`biome.json`)
+- Runtime manager: `mise`
+- Runtime: Bun (`mise.toml` uses `bun = "latest"`)
+- Language: TypeScript with `type: "module"`
+- Formatter/linter: Biome
 - Typecheck: `tsc --noEmit`
+- Test runner: `bun:test`
+
+## Install
+Run from repo root: `bun install`
 
 ## Commands
-Run from repo root:
+Use these exact commands from the repo root.
 
 ```bash
-# Install deps
-bun install
-
-# Run the CLI directly
+# CLI help
 bun run cli --help
+bun src/cli.ts --help
 
-# Dev watch mode (MCP stdio mode)
+# MCP
 bun run dev
-
-# Explicit MCP stdio watch mode
 bun run dev:mcp
-
-# Run MCP stdio mode once (no watch)
 bun run mcp
-
-# Run MCP HTTP mode once
 bun run mcp:http -- --host 127.0.0.1 --port 3000
 
-# Show CLI help / inspect commands
-bun src/cli.ts
-
-# Run MCP stdio mode directly
-bun src/cli.ts mcp stdio
-
-# Run MCP HTTP mode directly
-bun src/cli.ts mcp http --host 127.0.0.1 --port 3000
-
-# Build standalone binary
+# Build / lint / typecheck
 bun run build
-
-# Lint + format (writes fixes)
 bun run check
-
-# Type check
 bun run typecheck
 
-# All tests
+# Tests
 bun test
-
-# Single test file by name fragment
-bun test crypto
-
-# Single test file by exact path
 bun test tests/em2/week-report/service.test.ts
-
-# Specific test case(s)
+bun test crypto
 bun test --test-name-pattern "base64"
 ```
 
 Important:
-- There is no `start` script in `package.json`.
-- `bun run check` runs `biome check --write .` and may modify files.
+- There is no `start` script.
+- `bun run check` runs `biome check --write .` and may rewrite files.
+- `bun test` discovers tests under `tests/**/*.test.ts`.
 
-## Repository Layout
-```text
-src/
-  cli.ts
-  cli/
-    input.ts
-    output.ts
-    program.ts
-  app/
-    operations.ts
-    result.ts
-    server.ts
-    session.ts
-    week-report-input.ts
-  mcp/
-    http.ts
-    stdio.ts
-  domains/
-    em2/
-      auth/
-        captcha.ts
-        client.ts
-        crypto.ts
-        http.ts
-        session-store.ts
-      week-report/
-        domain.ts
-        service.ts
-  shared/
-    config/
-      app.ts
-      env.ts
-      runtime.ts
-    mcp/
-      result.ts
-    types/
-      em2.ts
-      object.ts
-  tools/
-    em2/
-      login.ts
-      week-report.ts
-tests/
-  app/
-    server.test.ts
-    week-report-input.test.ts
-  cli/
-    program.test.ts
-  em2/
-    auth/
-      crypto.test.ts
-    week-report/
-      service.test.ts
-  shared/
-    config/
-      env.test.ts
-```
-
-## Code Style
-
-### Formatting
-- Follow `biome.json`.
-- Use spaces, LF line endings.
-- Prefer single quotes in TS.
-- Semicolons are generally omitted (`asNeeded`).
-- Run `bun run check` after edits.
-
-### Imports
-- External imports first, then internal.
-- Prefer `import type { ... }` for type-only imports.
-- Prefer alias imports where available (`@/app/...`, `@/domains/...`, `@/shared/...`, `@/tools/...`).
-- Avoid wildcard imports.
-
-### Naming
-- Files: kebab-case (`week-report.ts`, `em2-client.ts`).
-- Variables/functions: camelCase (`ensureLoggedIn`, `currentSession`).
-- Types/interfaces: PascalCase (`EM2Session`, `WeekReportListResponse`).
-- Constants: UPPER_SNAKE_CASE (`MAX_LOGIN_RETRIES`, `CJY_API_URL`).
-
-### TypeScript Rules
-- Respect `tsconfig.json` strict settings:
-  - `strict: true`
-  - `noUncheckedIndexedAccess: true`
-  - `noImplicitOverride: true`
-  - `verbatimModuleSyntax: true`
-- Do not introduce `any`; use `unknown` and narrow.
-- Keep shared EM2 interfaces in `src/shared/types/em2.ts`; prefer domain-local types when a type is not cross-domain.
-- Use typed `ofetch` generics when response shape is known.
-
-### Error Handling
-- Keep existing result-object patterns (`success/message`) in business logic.
-- `catch {}` is allowed only for intentionally ignorable failures (for example cached session load).
-- For surfaced errors, normalize messages with:
-  - `error instanceof Error ? error.message : String(error)`
-- Do not silently swallow business-critical errors.
-
-### Environment and Config
-- Read runtime vars through `env` from `src/shared/config/runtime.ts`.
-- Add new env vars in the `createEnv` schema in `src/shared/config/env.ts`.
-- Avoid direct `process.env` use outside config bootstrap.
-- Reuse exported constants from `src/shared/config/app.ts` (`APP_NAME`, `USER_AGENT`, `paths`).
-
-### HTTP and Session
-- For EM2 APIs, use `createEM2Fetch(session)` from `src/domains/em2/auth/http.ts`.
-- Do not replace EM2 calls with raw `fetch`.
-- Cookie state is updated via interceptors into `session.cookies`.
-- Use `.raw()` when status/headers are required.
-
-### MCP Server Patterns
-- `src/cli.ts` is the CLI bootstrap entrypoint; the command tree lives under `src/cli/`.
-- `em2` uses a nested command tree (`auth ...`, `week-report ...`, `mcp stdio`, `mcp http`).
-- `src/mcp/stdio.ts` owns `StdioServerTransport`; keep stdio-specific wiring there unless transport is intentionally changed.
-- `src/mcp/http.ts` owns the Streamable HTTP transport wiring for Bun.
-- `src/app/server.ts` should stay a thin MCP assembly layer.
-- New tools should:
-  - validate input with `zod`
-  - call shared application operations for auth-protected flows
-  - return `textResult(...)` / `errorResult(...)`
-
-## Testing Guidance
-- Framework: `bun:test`.
-- Test files: `tests/**/*.test.ts`.
-- Keep tests deterministic (no live network dependencies).
-- For env tests, build isolated `createEnv(...)` inputs.
-- Prefer table-driven tests for date/logic helpers.
-
-## Verification Expectations for Agents
-For code changes, run at minimum:
+## Verification Expectations
+Default verification sequence for code changes:
 1. `bun run check`
 2. `bun run typecheck`
 3. `bun test`
 
-If scope is narrow, run focused tests first:
+If the change is narrow, run the closest test first:
 - `bun test tests/em2/auth/crypto.test.ts`
+- `bun test tests/app/server.test.ts`
 - `bun test --test-name-pattern "env validation"`
 
-## Cursor/Copilot Rules
-Checked for repo-local instruction files:
+## Repository Layout
+```text
+src/
+  cli.ts               # Bun entrypoint
+  cli/                 # Commander command tree
+  app/                 # Session-aware application operations
+  mcp/                 # stdio/http transport wiring
+  domains/em2/
+    auth/              # login, captcha, crypto, session persistence
+    week-report/       # week-report logic and contracts
+    shared/            # shared EM2 request helpers
+  shared/
+    config/            # app constants + env bootstrap
+    mcp/               # MCP result helpers
+    types/             # shared TS helpers and EM2 types
+  tools/               # MCP tool registration
+tests/                 # bun:test suites mirroring source areas
+```
+
+## Architecture Rules
+- Keep `src/cli.ts` as a thin bootstrap entrypoint.
+- Keep command tree logic in `src/cli/`.
+- Keep `src/app/operations.ts` as the bridge between CLI/MCP layers and domain services.
+- Keep `src/app/server.ts` thin; it should assemble MCP tools, not hold business logic.
+- Keep EM2 auth/session code in `src/domains/em2/auth/`.
+- Keep week-report payload shaping and parsing in `src/domains/em2/week-report/`.
+- Keep MCP tool registration in `src/tools/`; tools should delegate to app operations.
+
+## Formatting and Imports
+Biome is authoritative.
+- Use spaces for indentation and LF line endings.
+- Use single quotes in TS files.
+- Omit semicolons where Biome does.
+- Let Biome organize imports.
+- Put external imports first, then internal alias imports.
+- Prefer `@/...` aliases over long relative paths.
+- Use `import type` for type-only imports.
+- Avoid wildcard imports.
+Common aliases:
+- `@/app/...`
+- `@/cli/...`
+- `@/domains/...`
+- `@/shared/...`
+- `@/tools/...`
+
+## Naming Conventions
+- Files: kebab-case
+- Functions and variables: camelCase
+- Types and interfaces: PascalCase
+- True constants: UPPER_SNAKE_CASE
+
+## TypeScript Rules
+`tsconfig.json` is strict. Respect these settings and patterns:
+- `strict: true`
+- `noUncheckedIndexedAccess: true`
+- `noImplicitOverride: true`
+- `verbatimModuleSyntax: true`
+- `moduleResolution: bundler`
+- Do not introduce `any`.
+- Prefer `unknown` at boundaries, then narrow explicitly.
+- Reuse guards from `src/shared/types/object.ts` when parsing unknown payloads.
+- Keep shared EM2 types in `src/shared/types/em2.ts`; keep domain-local types local unless reused.
+- Use typed `ofetch` generics when the response shape is known.
+
+## Error Handling
+Follow existing repo patterns instead of inventing new ones.
+- Normalize surfaced errors with `error instanceof Error ? error.message : String(error)`.
+- Throw `Error` with clear user-facing messages.
+- Keep result handling aligned with shapes like `status` and `errorMessage`.
+- Do not silently swallow important failures.
+- Use empty `catch {}` only for intentionally ignorable cases; this should be rare.
+
+In practice, CLI and MCP layers convert failures to printable messages, app operations throw actionable errors like `创建失败: ...`, and domain code validates unknown responses before using them.
+
+## Environment and Config
+- Define env parsing in `src/shared/config/env.ts`.
+- Access runtime env through `env` from `src/shared/config/runtime.ts`.
+- Avoid direct `process.env` access outside config bootstrap.
+- Reuse constants from `src/shared/config/app.ts`.
+- Be careful in tests: importing runtime `env` triggers validation.
+
+## HTTP, Session, and MCP Rules
+- Use the repo's EM2 request helpers.
+- Use `createEM2Fetch(session)` from `src/domains/em2/auth/http.ts` rather than raw `fetch`.
+- Preserve cookie handling through existing request interceptors.
+- Use `.raw()` only when headers or status are required.
+- Be careful when editing `src/domains/em2/auth/client.ts` or `src/domains/em2/auth/http.ts`; they affect login/session persistence.
+- Validate MCP tool inputs with `zod`.
+- Delegate authenticated MCP work through app operations.
+- Return MCP responses through helpers in `src/shared/mcp/result.ts`.
+- Keep transport-specific code in `src/mcp/stdio.ts` and `src/mcp/http.ts`.
+
+## Testing Conventions
+- Use `bun:test`.
+- Keep tests under `tests/**/*.test.ts`.
+- Mirror source structure where practical.
+- Keep tests deterministic; avoid live network dependencies.
+- Use `mock.module(...)` when isolating domain or service dependencies.
+- Prefer helper functions and table-driven cases for parsing and date logic.
+
+## Local Instruction Files
+Checked in this repo:
 - `.cursor/rules/`: not present
 - `.cursorrules`: not present
 - `.github/copilot-instructions.md`: not present
-
-If these files are added later, treat them as higher-priority supplements to this document.
+If any of those files are added later, treat them as higher-priority supplements to this document.
 
 ## Common Pitfalls
-- Do not reintroduce `bun run start`; it does not exist.
-- Do not claim build/lint are missing; `build` and `check` exist.
-- Importing runtime `env` triggers validation; avoid in tests unless intentional.
-- Changes in `src/domains/em2/auth/client.ts` or `src/domains/em2/auth/http.ts` can break session persistence; test carefully.
+- Do not invent a `bun run start` workflow.
+- Do not bypass app/domain layers with ad hoc request code.
+- Do not replace validated env access with direct `process.env` reads.
+- Do not assume `bun run check` is read-only.
+- Do not leave MCP or business logic inside transport/bootstrap files.
