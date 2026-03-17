@@ -268,19 +268,15 @@ export async function createWeekReport(
 
   const owner = await getCurrentUser(session)
   const ownerId = getStringProperty(owner, 'id') ?? ''
-  const lastWeekModel = ownerId
-    ? await getLastWeekModel(session, year, week, ownerId)
-    : null
+  const lastWeekModel =
+    ownerId && input.inheritLastWeekPlan === true
+      ? await getLastWeekModel(session, year, week, ownerId)
+      : null
   const thisWeekExecutions = normalizeSchedules(input.thisWeekSchedules)
   const shouldIncludeNextWeekRows = input.nextWeekSchedules !== undefined
   const nextWeekSchedules = shouldIncludeNextWeekRows
     ? normalizeSchedules(input.nextWeekSchedules)
     : undefined
-
-  const templateEntity =
-    lastWeekModel?.model && typeof lastWeekModel.model === 'object'
-      ? lastWeekModel.model
-      : {}
 
   const lastWeekReportId =
     lastWeekModel?.model && typeof lastWeekModel.model.id === 'string'
@@ -299,7 +295,6 @@ export async function createWeekReport(
       : {}
 
   const entity: Record<string, unknown> = {
-    ...templateEntity,
     formCode: 'WeekReport',
     owner,
     visibleRangeType: 'PARENTS',

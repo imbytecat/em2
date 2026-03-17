@@ -3,7 +3,6 @@ import { isSessionAlive } from '@/domains/em2/auth/client'
 import {
   buildWeekReportDetailPayload,
   buildWeekReportListPayload,
-  getWeekReportAuditState,
 } from '@/domains/em2/week-report/contracts'
 import type { WeekReportInput } from '@/domains/em2/week-report/domain'
 import {
@@ -89,13 +88,6 @@ export async function updateWeekReportEntry(
   input: WeekReportInput,
 ) {
   return withSession(async (session) => {
-    const auditState = getWeekReportAuditState(await getWeekReport(session, id))
-    if (auditState.audited) {
-      throw new Error(
-        `更新失败: 周报已提交/已审核，不能编辑（id: ${id}, title: ${auditState.title ?? 'unknown'}）`,
-      )
-    }
-
     const result = await updateWeekReport(session, id, input)
     if (result.status === 'error') {
       throw new Error(`更新失败: ${result.errorMessage ?? '未知错误'}`)

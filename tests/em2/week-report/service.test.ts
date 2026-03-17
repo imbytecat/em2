@@ -372,7 +372,14 @@ describe('week report payloads', () => {
         return { id: 'u-1', name: 'tester' }
       }
       if (path === '/week/report/getLastWeekModel/2026/50/u-1') {
-        return { model: { id: 'r-last' } }
+        return {
+          model: {
+            id: 'r-last',
+            auditor: { audited: true },
+            workflow: { id: 'wf-1' },
+            requestTask: { id: 'task-1' },
+          },
+        }
       }
       return {}
     })
@@ -405,7 +412,12 @@ describe('week report payloads', () => {
       '/weekReportList/r-last/list/query',
     )
 
-    const { payload } = getCreatePayload(findJsonPostCall('/week/report'))
+    const createCall = findJsonPostCall('/week/report')
+    const createPayloadRecord = requireRecord(
+      createCall[2],
+      'create payload is invalid',
+    )
+    const { payload } = getCreatePayload(createCall)
 
     expect(payload.weekReportListThisStoreRows.added).toHaveLength(7)
     expect(payload.weekReportListThisStoreRows.added[0]?.schedule).toBe(
@@ -417,6 +429,10 @@ describe('week report payloads', () => {
     )
     expect(payload.weekReportListThisStoreRows.added[1]?.schedule).toBe('')
     expect(payload.weekReportListNextStoreRows.added).toHaveLength(0)
+    expect(createPayloadRecord.id).toBeUndefined()
+    expect(createPayloadRecord.auditor).toBeUndefined()
+    expect(createPayloadRecord.workflow).toBeUndefined()
+    expect(createPayloadRecord.requestTask).toBeUndefined()
   })
 
   test('createWeekReport is stateless by default when this-week schedules are omitted', async () => {
