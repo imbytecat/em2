@@ -3,7 +3,6 @@ import { loadSession } from '@/domains/em2/auth/session-store'
 import { SessionExpiredError } from '@/domains/em2/shared/request'
 import { env } from '@/shared/config/runtime'
 import type { EM2Session } from '@/shared/types/em2'
-import { errorResult } from './result'
 
 let currentSession: EM2Session | null = loadSession()
 
@@ -30,7 +29,7 @@ export function getCurrentSession() {
 
 export async function withSession<T>(
   fn: (session: EM2Session) => Promise<T>,
-): Promise<T | ReturnType<typeof errorResult>> {
+): Promise<T> {
   try {
     if (!currentSession?.loggedIn) await forceLogin()
     const session = currentSession
@@ -47,9 +46,7 @@ export async function withSession<T>(
       throw error
     }
   } catch (error) {
-    return errorResult(
-      `❌ ${error instanceof Error ? error.message : String(error)}`,
-    )
+    throw new Error(error instanceof Error ? error.message : String(error))
   }
 }
 
