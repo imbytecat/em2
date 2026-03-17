@@ -2,7 +2,7 @@
 
 ## Project Overview
 em2-cli is a Bun-based CLI for EM2 automation.
-It supports direct CLI commands plus an MCP stdio mode, and handles encrypted login, captcha solving, session persistence, and EM2 week report APIs.
+It supports direct CLI commands plus an optional MCP mode, and handles encrypted login, captcha solving, session persistence, and EM2 week report APIs.
 
 ## Toolchain
 - Runtime manager: `mise` (`mise.toml` uses `bun = "latest"`)
@@ -23,17 +23,23 @@ bun run cli --help
 # Dev watch mode (MCP stdio mode)
 bun run dev
 
-# Explicit MCP watch mode
+# Explicit MCP stdio watch mode
 bun run dev:mcp
 
 # Run MCP stdio mode once (no watch)
 bun run mcp
 
+# Run MCP HTTP mode once
+bun run mcp:http -- --host 127.0.0.1 --port 3000 --path /mcp
+
 # Show CLI help / inspect commands
 bun src/cli.ts
 
 # Run MCP stdio mode directly
-bun src/cli.ts mcp serve
+bun src/cli.ts mcp stdio
+
+# Run MCP HTTP mode directly
+bun src/cli.ts mcp http --host 127.0.0.1 --port 3000 --path /mcp
 
 # Build standalone binary
 bun run build
@@ -76,6 +82,7 @@ src/
     session.ts
     week-report-input.ts
   mcp/
+    http.ts
     stdio.ts
   domains/
     em2/
@@ -170,8 +177,9 @@ tests/
 
 ### MCP Server Patterns
 - `src/cli.ts` is the CLI bootstrap entrypoint; the command tree lives under `src/cli/`.
-- `em2` uses a nested command tree (`auth ...`, `week-report ...`, `mcp serve`).
+- `em2` uses a nested command tree (`auth ...`, `week-report ...`, `mcp stdio`, `mcp http`).
 - `src/mcp/stdio.ts` owns `StdioServerTransport`; keep stdio-specific wiring there unless transport is intentionally changed.
+- `src/mcp/http.ts` owns the Streamable HTTP transport wiring for Bun.
 - `src/app/server.ts` should stay a thin MCP assembly layer.
 - New tools should:
   - validate input with `zod`

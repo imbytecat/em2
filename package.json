@@ -9,8 +9,9 @@
   "scripts": {
     "cli": "bun src/cli.ts",
     "dev": "bun run dev:mcp",
-    "dev:mcp": "bun run --watch src/cli.ts mcp serve",
-    "mcp": "bun src/cli.ts mcp serve",
+    "dev:mcp": "bun run --watch src/cli.ts mcp stdio",
+    "mcp": "bun src/cli.ts mcp stdio",
+    "mcp:http": "bun src/cli.ts mcp http",
     "build": "bun build --compile src/cli.ts --outfile dist/em2",
     "test": "bun test",
     "check": "biome check --write .",

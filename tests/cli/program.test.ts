@@ -27,11 +27,11 @@ describe('CLI command tree', () => {
     )
   })
 
-  test('shows nested help for mcp serve', () => {
-    const result = runCliHelp(['mcp', 'serve', '--help'])
+  test('shows nested help for mcp stdio', () => {
+    const result = runCliHelp(['mcp', 'stdio', '--help'])
 
     expect(result.exitCode).toBe(0)
-    expect(result.output).toContain('Usage: em2 mcp serve [options]')
+    expect(result.output).toContain('Usage: em2 mcp stdio [options]')
     expect(result.output).toContain('Run the MCP server over stdio')
     expect(result.output).not.toContain('week-report submit')
   })
@@ -41,7 +41,18 @@ describe('CLI command tree', () => {
 
     expect(result.exitCode).toBe(0)
     expect(result.output).toContain('Usage: em2 mcp [options] [command]')
-    expect(result.output).toContain('serve')
+    expect(result.output).toContain('stdio')
+    expect(result.output).toContain('http')
+  })
+
+  test('shows nested help for mcp http', () => {
+    const result = runCliHelp(['mcp', 'http', '--help'])
+
+    expect(result.exitCode).toBe(0)
+    expect(result.output).toContain('Usage: em2 mcp http [options]')
+    expect(result.output).toContain('--host <host>')
+    expect(result.output).toContain('--port <port>')
+    expect(result.output).toContain('--path <path>')
   })
 
   test('shows nested help for auth login', () => {

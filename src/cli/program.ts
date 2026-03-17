@@ -15,7 +15,8 @@ import {
   parseYear,
   toWeekReportInput,
 } from '@/app/week-report-input'
-import { startMcpServer } from '@/mcp/stdio'
+import { startMcpHttpServer } from '@/mcp/http'
+import { startMcpStdioServer } from '@/mcp/stdio'
 import { APP_BIN_NAME, APP_VERSION } from '@/shared/config/app'
 import { loadWeekReportInputFile, mergeWeekReportInput } from './input'
 import { printJson, printSuccess, runCommand } from './output'
@@ -29,6 +30,12 @@ interface WeekReportCommandOptions {
   inheritLastWeekPlan?: boolean
   weekSummary?: string
   projectProgress?: string
+}
+
+interface McpHttpCommandOptions {
+  host: string
+  port: number
+  path: string
 }
 
 function parseInteger(value: string, label: string) {
@@ -137,7 +144,7 @@ export function createCliProgram() {
 
   program
     .name(APP_BIN_NAME)
-    .description('CLI for EM2 automation with optional MCP stdio mode')
+    .description('CLI for EM2 automation with optional MCP mode')
     .version(APP_VERSION)
     .showHelpAfterError()
     .showSuggestionAfterError()
@@ -149,7 +156,8 @@ Examples:
   $ em2 week-report list --page 1 --limit 20
   $ em2 week-report get REPORT_ID
   $ em2 week-report create --input payload.json
-  $ em2 mcp serve
+  $ em2 mcp stdio
+  $ em2 mcp http --host 127.0.0.1 --port 3000
 `,
     )
 
@@ -268,9 +276,30 @@ Examples:
   const mcp = program.command('mcp').description('MCP transport commands')
 
   mcp
-    .command('serve')
+    .command('stdio')
     .description('Run the MCP server over stdio')
-    .action(() => runCommand(() => startMcpServer()))
+    .action(() => runCommand(() => startMcpStdioServer()))
+
+  mcp
+    .command('http')
+    .description('Run the MCP server over Streamable HTTP')
+    .option('--host <host>', 'Host to bind the HTTP server to', '127.0.0.1')
+    .option(
+      '--port <port>',
+      'Port to bind the HTTP server to',
+      (value: string) => parsePositiveInteger(value, 'port'),
+      3000,
+    )
+    .option('--path <path>', 'HTTP endpoint path for MCP requests', '/mcp')
+    .action((options: McpHttpCommandOptions) =>
+      runCommand(() =>
+        startMcpHttpServer({
+          host: options.host,
+          port: options.port,
+          path: options.path,
+        }),
+      ),
+    )
 
   return program
 }

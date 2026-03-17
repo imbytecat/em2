@@ -1,11 +1,12 @@
 # em2-cli
 
-`em2` 是一个基于 Bun 的 EM2 自动化 CLI 工具。
+`em2` 是一个基于 Bun 的 EM2 自动化 CLI 工具，支持可选的 MCP 模式。
 
-它有两种主要使用方式：
+它的主要使用方式包括：
 
 - 直接通过 CLI 执行登录、周报查询、周报创建、更新、提交等操作
-- 通过 `em2 mcp serve` 以 MCP stdio 模式运行，供外部宿主调用
+- 通过 `em2 mcp stdio` 以 MCP stdio 模式运行，供本地宿主调用
+- 通过 `em2 mcp http` 以 Streamable HTTP 模式运行，供远程或服务化场景接入
 
 ## 安装
 
@@ -84,6 +85,12 @@ bun run cli week-report get REPORT_ID
 bun run mcp
 ```
 
+启动 MCP HTTP 模式：
+
+```bash
+bun run mcp:http -- --host 127.0.0.1 --port 3000 --path /mcp
+```
+
 ## 创建/更新周报
 
 如果只是补一个简单字段，可以直接用命令行参数：
@@ -137,8 +144,9 @@ bun run cli week-report update REPORT_ID --input payload.json --week-summary "�
 ```bash
 bun run cli       # 直接运行 CLI
 bun run dev       # MCP stdio 开发 watch 模式
-bun run dev:mcp   # 显式的 MCP watch 模式
+bun run dev:mcp   # 显式的 MCP stdio watch 模式
 bun run mcp       # 单次启动 MCP stdio 模式
+bun run mcp:http  # 启动 MCP HTTP 模式
 bun run build     # 构建 dist/em2
 bun run check     # 运行 biome check --write .
 bun run typecheck # 运行 tsc --noEmit
@@ -148,5 +156,5 @@ bun test          # 运行测试
 ## 设计说明
 
 - CLI 是主产品形态
-- MCP 是辅助接入模式，对应 `em2 mcp serve`
+- MCP 是辅助接入模式，对应 `em2 mcp stdio` / `em2 mcp http`
 - Session 会持久化到本地 `env-paths` 计算出的应用数据目录中
