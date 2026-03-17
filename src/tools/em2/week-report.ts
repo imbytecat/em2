@@ -3,7 +3,7 @@ import { z } from 'zod'
 import {
   createWeekReportEntry,
   deleteWeekReportEntries,
-  getWeekReportDetailById,
+  getWeekReportDetail,
   listWeekReportSummaries,
   submitWeekReportEntries,
   updateWeekReportEntry,
@@ -31,7 +31,7 @@ export function registerWeekReportTools(server: McpServer) {
     'em2.week-report.list',
     {
       description:
-        '查询工作周报列表。返回周报摘要（id、标题、周次、日期范围、审核状态、更改日期）。默认返回最近 10 条。',
+        '查询周报列表。返回精简视图：id、标题、周次、日期范围、状态、更新时间。',
       inputSchema: {
         page: z.number().int().positive().default(1).describe('页码'),
         limit: z
@@ -40,7 +40,7 @@ export function registerWeekReportTools(server: McpServer) {
           .positive()
           .max(50)
           .default(10)
-          .describe('每页条数，默认 10'),
+          .describe('每页条数'),
       },
     },
     ({ page, limit }) =>
@@ -53,18 +53,16 @@ export function registerWeekReportTools(server: McpServer) {
     'em2.week-report.get',
     {
       description:
-        '按 ID 查询周报详情。默认附带分组后的明细条目（thisWeekRows/nextWeekRows），用于核对新增/修改后的实际内容。',
+        '查询周报详情。返回精简视图，包含 days 格式的每日安排/完成情况。传 "latest" 获取最新一条。',
       inputSchema: {
-        id: z.string().describe('周报 ID（从 list 接口获取）'),
-        includeRows: z
-          .boolean()
-          .default(true)
-          .describe('是否附带周报明细条目，默认 true'),
+        id: z
+          .string()
+          .describe('周报 ID（从 list 获取），或 "latest" 获取最近一条'),
       },
     },
-    ({ id, includeRows }) =>
+    ({ id }) =>
       handleToolAction(async () =>
-        jsonTextResult(await getWeekReportDetailById(id, includeRows)),
+        jsonTextResult(await getWeekReportDetail(id)),
       ),
   )
 
@@ -95,7 +93,7 @@ export function registerWeekReportTools(server: McpServer) {
         days: z
           .record(z.string(), dayEntrySchema)
           .describe(
-            '每日工作内容。key 为 "1"~"7"（"1"=周一，"7"=周日），value 为 {schedule, execution}。一周7天均可填写。',
+            '每日工作内容。key 为 "1"~"7"（"1"=周一，"7"=周日），value 为 {schedule, execution}。',
           ),
       },
     },
@@ -105,7 +103,7 @@ export function registerWeekReportTools(server: McpServer) {
           daysInputToWeekReportInput(input),
         )
         return textResult(
-          `✅ 周报创建成功（id: ${result.model?.id}, ${result.model?.title}）`,
+          `✅ 周报创建成功（id: ${result.id}, ${result.title}）`,
         )
       }),
   )
@@ -113,7 +111,7 @@ export function registerWeekReportTools(server: McpServer) {
   server.registerTool(
     'em2.week-report.update',
     {
-      description: `编辑已有的工作周报（仅限未提交的）。传入 days 会整体覆盖每日数据，周一到周日（1~7）均可填写。
+      description: `编辑已有的工作周报（仅限未提交的）。传入 days 会整体覆盖每日数据。
 
 调用示例：
 {
@@ -124,12 +122,12 @@ export function registerWeekReportTools(server: McpServer) {
   }
 }`,
       inputSchema: {
-        id: z.string().describe('周报 ID（从 list 接口获取）'),
+        id: z.string().describe('周报 ID（从 list 获取）'),
         days: z
           .record(z.string(), dayEntrySchema)
           .optional()
           .describe(
-            '每日工作内容（传入则整体覆盖所有天）。key 为 "1"~"7"（"1"=周一，"7"=周日），value 为 {schedule, execution}。',
+            '每日工作内容（传入则整体覆盖）。key 为 "1"~"7"，value 为 {schedule, execution}。',
           ),
       },
     },

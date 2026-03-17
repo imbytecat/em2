@@ -3,7 +3,7 @@ import {
   createWeekReportEntry,
   deleteWeekReportEntries,
   getEm2AuthStatus,
-  getWeekReportDetailById,
+  getWeekReportDetail,
   listWeekReportSummaries,
   loginToEm2,
   submitWeekReportEntries,
@@ -18,7 +18,13 @@ import { startMcpHttpServer } from '@/mcp/http'
 import { startMcpStdioServer } from '@/mcp/stdio'
 import { APP_NAME, APP_VERSION } from '@/shared/config/app'
 import { loadDaysInputFile } from './input'
-import { printJson, runCommand } from './output'
+import {
+  printCreateResult,
+  printJson,
+  printWeekReportDetail,
+  printWeekReportList,
+  runCommand,
+} from './output'
 
 interface McpHttpCommandOptions {
   host: string
@@ -38,16 +44,15 @@ export function createCliProgram() {
 
   program
     .name(APP_NAME)
-    .description('CLI for EM2 automation with optional MCP mode')
     .version(APP_VERSION)
-    .showHelpAfterError()
-    .showSuggestionAfterError()
+    .description('EM2 automation CLI')
     .addHelpText(
       'after',
       `
 Examples:
   $ em2 auth login
   $ em2 week-report list
+  $ em2 week-report get latest
   $ em2 week-report create --input payload.json
   $ em2 mcp stdio
 `,
@@ -93,19 +98,33 @@ Examples:
       (v: string) => parsePositiveInteger(v, 'limit'),
       10,
     )
-    .action((options: { page: number; limit: number }) =>
+    .option('--json', 'Output as JSON instead of table')
+    .action((options: { page: number; limit: number; json?: boolean }) =>
       runCommand(async () => {
-        printJson(await listWeekReportSummaries(options.page, options.limit))
+        const result = await listWeekReportSummaries(
+          options.page,
+          options.limit,
+        )
+        if (options.json) {
+          printJson(result)
+        } else {
+          printWeekReportList(result)
+        }
       }),
     )
 
   weekReport
     .command('get <id>')
-    .description('Get one week report')
-    .option('--without-rows', 'Exclude grouped rows from the output', false)
-    .action((id: string, options: { withoutRows: boolean }) =>
+    .description('Get week report detail (use "latest" for most recent)')
+    .option('--json', 'Output as JSON')
+    .action((id: string, options: { json?: boolean }) =>
       runCommand(async () => {
-        printJson(await getWeekReportDetailById(id, !options.withoutRows))
+        const result = await getWeekReportDetail(id)
+        if (options.json) {
+          printJson(result)
+        } else {
+          printWeekReportDetail(result)
+        }
       }),
     )
 
@@ -117,15 +136,27 @@ Examples:
     .option('--week <week>', 'ISO week number', (v: string) =>
       parseWeek(Number(v)),
     )
-    .action((options: { input: string; year?: number; week?: number }) =>
-      runCommand(async () => {
-        const daysInput = await loadDaysInputFile(options.input)
-        if (options.year !== undefined) daysInput.year = options.year
-        if (options.week !== undefined) daysInput.week = options.week
-        printJson(
-          await createWeekReportEntry(daysInputToWeekReportInput(daysInput)),
-        )
-      }),
+    .option('--json', 'Output as JSON')
+    .action(
+      (options: {
+        input: string
+        year?: number
+        week?: number
+        json?: boolean
+      }) =>
+        runCommand(async () => {
+          const daysInput = await loadDaysInputFile(options.input)
+          if (options.year !== undefined) daysInput.year = options.year
+          if (options.week !== undefined) daysInput.week = options.week
+          const result = await createWeekReportEntry(
+            daysInputToWeekReportInput(daysInput),
+          )
+          if (options.json) {
+            printJson(result)
+          } else {
+            printCreateResult(result)
+          }
+        }),
     )
 
   weekReport

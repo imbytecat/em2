@@ -93,6 +93,18 @@ Key rules:
 - `nextWeekSchedules` and `inheritLastWeekPlan` are removed — don't add them back.
 - Days 1–7 all valid (Mon–Sun), not just weekdays.
 
+## Output Views
+All API responses pass through **view builders** in `contracts.ts` before reaching CLI/MCP.
+Raw EM2 responses (22KB+) are stripped to clean views (<1KB).
+
+- `buildListView()` → `WeekReportListView` (epoch→formatted date, audit→status string)
+- `buildDetailView()` → `WeekReportDetailView` (rows→days format, empty days filtered)
+- `buildCreateResultView()` → `CreateResultView` (id, title, year, week)
+- CLI `list` defaults to table output; `--json` for JSON. CLI `get` always JSON.
+- MCP tools always return JSON via `jsonTextResult()`.
+- `get` supports `"latest"` as ID to fetch the most recent report.
+- Don't expose raw EM2 model fields (owner, auditor object, formCode, etc.) in views.
+
 ## Architecture Boundaries
 - `src/cli.ts` — bootstrap only, no logic.
 - `src/cli/` — command definitions, argument parsing.

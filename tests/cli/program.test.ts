@@ -22,9 +22,8 @@ describe('CLI command tree', () => {
 
     expect(result.exitCode).toBe(0)
     expect(result.output).toContain('Examples:')
-    expect(result.output).toContain(
-      'em2 week-report create --input payload.json',
-    )
+    expect(result.output).toContain('em2 week-report list')
+    expect(result.output).toContain('em2 week-report get latest')
   })
 
   test('shows nested help for mcp stdio', () => {
@@ -64,19 +63,25 @@ describe('CLI command tree', () => {
     expect(result.output).toContain('submit <ids...>')
   })
 
-  test('shows file input support for week-report create', () => {
-    const result = runCliHelp(['week-report', 'create', '--help'])
+  test('shows --json and --input options for week-report commands', () => {
+    const list = runCliHelp(['week-report', 'list', '--help'])
+    expect(list.exitCode).toBe(0)
+    expect(list.output).toContain('--json')
 
-    expect(result.exitCode).toBe(0)
-    expect(result.output).toContain('--input <file>')
-    expect(result.output).toContain('--year')
-    expect(result.output).toContain('--week')
+    const create = runCliHelp(['week-report', 'create', '--help'])
+    expect(create.exitCode).toBe(0)
+    expect(create.output).toContain('--input <file>')
+    expect(create.output).toContain('--year')
+    expect(create.output).toContain('--week')
+
+    const update = runCliHelp(['week-report', 'update', '--help'])
+    expect(update.exitCode).toBe(0)
+    expect(update.output).toContain('--input <file>')
   })
 
-  test('shows file input support for week-report update', () => {
-    const result = runCliHelp(['week-report', 'update', '--help'])
-
+  test('shows latest support in get description', () => {
+    const result = runCliHelp(['week-report', 'get', '--help'])
     expect(result.exitCode).toBe(0)
-    expect(result.output).toContain('--input <file>')
+    expect(result.output).toContain('latest')
   })
 })
