@@ -6,6 +6,12 @@ import {
   apiPutWithParams,
 } from '@/domains/em2/shared/request'
 import type { EM2Session } from '@/shared/types/em2'
+import type {
+  EM2ApiResponse,
+  WeekReportCreateResponse,
+  WeekReportListResponse,
+  WeekReportRow,
+} from './contracts'
 import type { WeekReportInput } from './domain'
 import {
   assertValidISOWeek,
@@ -20,7 +26,7 @@ export async function listWeekReports(
   session: EM2Session,
   page = 1,
   limit = 10,
-) {
+): Promise<WeekReportListResponse> {
   return apiJsonPost(session, '/week/report/query', {
     query: null,
     dateFilters: [
@@ -37,14 +43,17 @@ export async function listWeekReports(
     page,
     start: (page - 1) * limit,
     limit,
-  })
+  }) as Promise<WeekReportListResponse>
 }
 
 export async function getWeekReport(session: EM2Session, id: string) {
   return apiGet(session, `/week/report/${id}`)
 }
 
-export async function getWeekReportRows(session: EM2Session, reportId: string) {
+export async function getWeekReportRows(
+  session: EM2Session,
+  reportId: string,
+): Promise<WeekReportRow[]> {
   const [thisRows, nextRows] = await Promise.all([
     queryWeekReportRowsByType(session, reportId, 'this', 50),
     queryWeekReportRowsByType(session, reportId, 'next', 50),
@@ -57,7 +66,7 @@ async function queryWeekReportRowsByType(
   reportId: string,
   type: 'this' | 'next',
   limit = 50,
-) {
+): Promise<WeekReportRow[]> {
   const result = (await apiJsonPost(
     session,
     `/weekReportList/${reportId}/list/query`,
@@ -75,7 +84,7 @@ async function queryWeekReportRowsByType(
       start: 0,
       limit,
     },
-  )) as { rows: Array<Record<string, unknown>> }
+  )) as { rows: WeekReportRow[] }
   return result.rows ?? []
 }
 
@@ -101,7 +110,7 @@ async function getCurrentUser(session: EM2Session) {
 export async function createWeekReport(
   session: EM2Session,
   input: WeekReportInput,
-) {
+): Promise<WeekReportCreateResponse> {
   const current = getISOYearWeek()
   const year = input.year ?? current.year
   const week = input.week ?? current.week
@@ -187,14 +196,18 @@ export async function createWeekReport(
     },
   }
 
-  return apiJsonPost(session, '/week/report', entity)
+  return apiJsonPost(
+    session,
+    '/week/report',
+    entity,
+  ) as Promise<WeekReportCreateResponse>
 }
 
 export async function updateWeekReport(
   session: EM2Session,
   id: string,
   input: WeekReportInput,
-) {
+): Promise<EM2ApiResponse> {
   const existing = (await getWeekReport(session, id)) as {
     model: Record<string, unknown>
   }
@@ -260,16 +273,22 @@ export async function updateWeekReport(
     }
   }
 
-  return apiPut(session, '/week/report', id, entity)
+  return apiPut(session, '/week/report', id, entity) as Promise<EM2ApiResponse>
 }
 
-export async function deleteWeekReport(session: EM2Session, ids: string[]) {
-  return apiDelete(session, '/week/report', ids)
+export async function deleteWeekReport(
+  session: EM2Session,
+  ids: string[],
+): Promise<EM2ApiResponse> {
+  return apiDelete(session, '/week/report', ids) as Promise<EM2ApiResponse>
 }
 
-export async function submitWeekReport(session: EM2Session, ids: string[]) {
+export async function submitWeekReport(
+  session: EM2Session,
+  ids: string[],
+): Promise<EM2ApiResponse> {
   return apiPutWithParams(session, '/week/report/batch/audit/workflow', {
     id: ids.join(','),
     formCode: 'WeekReport',
-  })
+  }) as Promise<EM2ApiResponse>
 }

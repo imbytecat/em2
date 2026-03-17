@@ -2,10 +2,10 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import { errorResult, textResult } from '@/app/result'
 import { withSession } from '@/app/session'
-import type {
-  EM2ApiResponse,
-  WeekReportCreateResponse,
-  WeekReportListResponse,
+import {
+  buildWeekReportDetailPayload,
+  buildWeekReportListPayload,
+  getWeekReportAuditState,
 } from '@/domains/em2/week-report/contracts'
 import {
   createWeekReport,
@@ -21,6 +21,16 @@ const dayScheduleSchema = z
   .record(z.coerce.number().int().min(1).max(7), z.string())
   .optional()
   .describe('每日工作安排，key 为星期几（1=周一 ~ 7=周日），value 为工作内容')
+
+async function handleToolAction<T>(action: () => Promise<T>) {
+  try {
+    return await action()
+  } catch (error) {
+    return errorResult(
+      `❌ ${error instanceof Error ? error.message : String(error)}`,
+    )
+  }
+}
 
 export function registerWeekReportTools(server: McpServer) {
   server.registerTool(
@@ -40,36 +50,16 @@ export function registerWeekReportTools(server: McpServer) {
       },
     },
     ({ page, limit }) =>
-      withSession(async (session) => {
-        const raw = (await listWeekReports(
-          session,
-          page,
-          limit,
-        )) as WeekReportListResponse
-        const rows = raw.rows.map((r) => ({
-          id: r.id,
-          title: r.title,
-          year: r.year,
-          week: r.week,
-          startDate: r.startDate,
-          endDate: r.endDate,
-          audited:
-            (r.auditor as { audited?: boolean } | null)?.audited ?? false,
-          submitStatus:
-            (r.auditor as { audited?: boolean } | null)?.audited === true
-              ? '已审核'
-              : '未审核',
-          creationDate: r.creationDate,
-          modificationDate: r.modificationDate,
-        }))
-        return textResult(
-          JSON.stringify(
-            { totalRows: raw.totalRows, page, limit, rows },
-            null,
-            2,
-          ),
-        )
-      }),
+      handleToolAction(() =>
+        withSession(async (session) => {
+          const payload = buildWeekReportListPayload(
+            await listWeekReports(session, page, limit),
+            page,
+            limit,
+          )
+          return textResult(JSON.stringify(payload, null, 2))
+        }),
+      ),
   )
 
   server.registerTool(
@@ -86,43 +76,20 @@ export function registerWeekReportTools(server: McpServer) {
       },
     },
     ({ id, includeRows }) =>
-      withSession(async (session) => {
-        const detail = await getWeekReport(session, id)
-        const shouldIncludeRows = includeRows !== false
-        if (!shouldIncludeRows) {
-          return textResult(JSON.stringify(detail, null, 2))
-        }
+      handleToolAction(() =>
+        withSession(async (session) => {
+          const detail = await getWeekReport(session, id)
+          if (includeRows === false) {
+            return textResult(JSON.stringify(detail, null, 2))
+          }
 
-        const rows = await getWeekReportRows(session, id)
-        const thisWeekRows = rows
-          .filter((row) => row.type === 'this')
-          .sort((a, b) => Number(a.dayOfWeek) - Number(b.dayOfWeek))
-        const nextWeekRows = rows
-          .filter((row) => row.type === 'next')
-          .sort((a, b) => Number(a.dayOfWeek) - Number(b.dayOfWeek))
-        const payload =
-          detail && typeof detail === 'object'
-            ? {
-                ...(detail as Record<string, unknown>),
-                thisWeekRows,
-                nextWeekRows,
-                rowsCount: {
-                  thisWeek: thisWeekRows.length,
-                  nextWeek: nextWeekRows.length,
-                },
-              }
-            : {
-                detail,
-                thisWeekRows,
-                nextWeekRows,
-                rowsCount: {
-                  thisWeek: thisWeekRows.length,
-                  nextWeek: nextWeekRows.length,
-                },
-              }
-
-        return textResult(JSON.stringify(payload, null, 2))
-      }),
+          const payload = buildWeekReportDetailPayload(
+            detail,
+            await getWeekReportRows(session, id),
+          )
+          return textResult(JSON.stringify(payload, null, 2))
+        }),
+      ),
   )
 
   server.registerTool(
@@ -156,19 +123,20 @@ export function registerWeekReportTools(server: McpServer) {
       },
     },
     (input) =>
-      withSession(async (session) => {
-        const result = (await createWeekReport(
-          session,
-          input,
-        )) as WeekReportCreateResponse
-        if (result.status !== 'success') {
-          return errorResult(
-            `❌ 创建失败: ${result.errorMessage ?? '未知错误'}。如果是补写往期周报，可能已超过服务端允许的时间窗口，尝试更近的周次。`,
+      handleToolAction(() =>
+        withSession(async (session) => {
+          const result = await createWeekReport(session, input)
+          if (result.status !== 'success') {
+            return errorResult(
+              `❌ 创建失败: ${result.errorMessage ?? '未知错误'}。如果是补写往期周报，可能已超过服务端允许的时间窗口，尝试更近的周次。`,
+            )
+          }
+
+          return textResult(
+            `✅ 周报创建成功（id: ${result.model?.id}, ${result.model?.title}）`,
           )
-        }
-        const m = result.model
-        return textResult(`✅ 周报创建成功（id: ${m?.id}, ${m?.title}）`)
-      }),
+        }),
+      ),
   )
 
   server.registerTool(
@@ -191,32 +159,26 @@ export function registerWeekReportTools(server: McpServer) {
       },
     },
     ({ id, ...input }) =>
-      withSession(async (session) => {
-        const existing = (await getWeekReport(session, id)) as {
-          model?: {
-            title?: string
-            auditor?: { audited?: boolean } | null
+      handleToolAction(() =>
+        withSession(async (session) => {
+          const auditState = getWeekReportAuditState(
+            await getWeekReport(session, id),
+          )
+          if (auditState.audited) {
+            return errorResult(
+              `❌ 更新失败: 周报已提交/已审核，不能编辑（id: ${id}, title: ${auditState.title ?? 'unknown'}）`,
+            )
           }
-        }
-        const audited = existing.model?.auditor?.audited === true
-        if (audited) {
-          return errorResult(
-            `❌ 更新失败: 周报已提交/已审核，不能编辑（id: ${id}, title: ${existing.model?.title ?? 'unknown'}）`,
-          )
-        }
 
-        const result = (await updateWeekReport(
-          session,
-          id,
-          input,
-        )) as EM2ApiResponse
-        if (result.status === 'error') {
-          return errorResult(
-            `❌ 更新失败: ${result.errorMessage ?? '未知错误'}`,
-          )
-        }
-        return textResult(`✅ 周报更新成功（id: ${id}）`)
-      }),
+          const result = await updateWeekReport(session, id, input)
+          if (result.status === 'error') {
+            return errorResult(
+              `❌ 更新失败: ${result.errorMessage ?? '未知错误'}`,
+            )
+          }
+          return textResult(`✅ 周报更新成功（id: ${id}）`)
+        }),
+      ),
   )
 
   server.registerTool(
@@ -229,15 +191,17 @@ export function registerWeekReportTools(server: McpServer) {
       },
     },
     ({ ids }) =>
-      withSession(async (session) => {
-        const result = (await deleteWeekReport(session, ids)) as EM2ApiResponse
-        if (result.status === 'error') {
-          return errorResult(
-            `❌ 删除失败: ${result.errorMessage ?? '未知错误'}`,
-          )
-        }
-        return textResult(`✅ 已删除 ${ids.length} 条周报`)
-      }),
+      handleToolAction(() =>
+        withSession(async (session) => {
+          const result = await deleteWeekReport(session, ids)
+          if (result.status === 'error') {
+            return errorResult(
+              `❌ 删除失败: ${result.errorMessage ?? '未知错误'}`,
+            )
+          }
+          return textResult(`✅ 已删除 ${ids.length} 条周报`)
+        }),
+      ),
   )
 
   server.registerTool(
@@ -250,14 +214,16 @@ export function registerWeekReportTools(server: McpServer) {
       },
     },
     ({ ids }) =>
-      withSession(async (session) => {
-        const result = (await submitWeekReport(session, ids)) as EM2ApiResponse
-        if (result.status === 'error') {
-          return errorResult(
-            `❌ 提交失败: ${result.errorMessage ?? '未知错误'}`,
-          )
-        }
-        return textResult(`✅ 已提交 ${ids.length} 条周报`)
-      }),
+      handleToolAction(() =>
+        withSession(async (session) => {
+          const result = await submitWeekReport(session, ids)
+          if (result.status === 'error') {
+            return errorResult(
+              `❌ 提交失败: ${result.errorMessage ?? '未知错误'}`,
+            )
+          }
+          return textResult(`✅ 已提交 ${ids.length} 条周报`)
+        }),
+      ),
   )
 }
