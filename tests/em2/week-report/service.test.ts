@@ -86,7 +86,7 @@ interface CreatePayload {
   title?: string
   weekSummary?: string
   weekReportListThisStoreRows: RowStorePayload
-  weekReportListNextStoreRows: RowStorePayload
+  weekReportListNextStoreRows?: RowStorePayload
 }
 
 interface UpdatePayload extends CreatePayload {
@@ -166,10 +166,15 @@ function getCreatePayload(call: unknown[] | undefined): {
         getRecordProperty(payloadRecord, 'weekReportListThisStoreRows'),
         'weekReportListThisStoreRows',
       ),
-      weekReportListNextStoreRows: requireRowStorePayload(
-        getRecordProperty(payloadRecord, 'weekReportListNextStoreRows'),
+      weekReportListNextStoreRows: getRecordProperty(
+        payloadRecord,
         'weekReportListNextStoreRows',
-      ),
+      )
+        ? requireRowStorePayload(
+            getRecordProperty(payloadRecord, 'weekReportListNextStoreRows'),
+            'weekReportListNextStoreRows',
+          )
+        : undefined,
     },
   }
 }
@@ -299,10 +304,12 @@ describe('buildDayRows', () => {
 
     expect(rows.length).toBe(7)
     expect(rows[0]).toMatchObject({
+      id: 'Airsoft.common.model.CrudModel-8',
       type: 'this',
       dayOfWeek: 1,
       schedule: '完成接口联调',
       execution: '已联调',
+      allowDrag: true,
     })
     expect(rows[4]).toMatchObject({
       type: 'this',
@@ -331,7 +338,8 @@ describe('week report payloads', () => {
     await createWeekReport(session, {
       year: 2026,
       week: 12,
-      thisWeekSchedules: { 1: '  完成 A  ', 2: '   ', 5: '完成 B' },
+      thisWeekSchedules: { 1: '  安排 A  ', 2: '   ', 5: '安排 B' },
+      thisWeekExecutions: { 1: '  完成 A  ', 5: '完成 B' },
       nextWeekSchedules: { 1: '计划 C' },
       weekSummary: '总结',
       projectProgress: '进展',
@@ -341,19 +349,28 @@ describe('week report payloads', () => {
     const { path, payload } = getCreatePayload(findJsonPostCall('/week/report'))
     expect(path).toBe('/week/report')
     expect(payload.weekReportListThisStoreRows.added.length).toBe(7)
-    expect(payload.weekReportListThisStoreRows.added[0]?.schedule).toBe('')
+    expect(payload.weekReportListThisStoreRows.added[0]?.id).toBe(
+      'Airsoft.common.model.CrudModel-8',
+    )
+    expect(payload.weekReportListThisStoreRows.added[0]?.schedule).toBe(
+      '安排 A',
+    )
     expect(payload.weekReportListThisStoreRows.added[0]?.execution).toBe(
       '完成 A',
     )
+    expect(payload.weekReportListThisStoreRows.added[1]?.schedule).toBe('')
     expect(payload.weekReportListThisStoreRows.added[1]?.execution).toBe('')
+    expect(payload.weekReportListThisStoreRows.added[4]?.schedule).toBe(
+      '安排 B',
+    )
     expect(payload.weekReportListThisStoreRows.added[4]?.execution).toBe(
       '完成 B',
     )
-    expect(payload.weekReportListNextStoreRows.added.length).toBe(7)
-    expect(payload.weekReportListNextStoreRows.added[0]?.schedule).toBe(
+    expect(payload.weekReportListNextStoreRows?.added.length).toBe(7)
+    expect(payload.weekReportListNextStoreRows?.added[0]?.schedule).toBe(
       '计划 C',
     )
-    expect(payload.weekReportListNextStoreRows.added[1]?.schedule).toBe('')
+    expect(payload.weekReportListNextStoreRows?.added[1]?.schedule).toBe('')
 
     const rememberPayload = requireRecord(
       findJsonPostCall('/daily/record/rember/updateOrSave')[2],
@@ -428,7 +445,7 @@ describe('week report payloads', () => {
       '承接上周计划 B',
     )
     expect(payload.weekReportListThisStoreRows.added[1]?.schedule).toBe('')
-    expect(payload.weekReportListNextStoreRows.added).toHaveLength(0)
+    expect(payload.weekReportListNextStoreRows).toBeUndefined()
     expect(createPayloadRecord.id).toBeUndefined()
     expect(createPayloadRecord.auditor).toBeUndefined()
     expect(createPayloadRecord.workflow).toBeUndefined()
@@ -463,7 +480,7 @@ describe('week report payloads', () => {
         (row) => row.schedule === '' && row.execution === '',
       ),
     ).toBe(true)
-    expect(payload.weekReportListNextStoreRows.added).toHaveLength(0)
+    expect(payload.weekReportListNextStoreRows).toBeUndefined()
   })
 
   test('createWeekReport does not inherit this-week schedules when empty map is explicitly provided', async () => {
@@ -560,6 +577,7 @@ describe('week report payloads', () => {
 
     await updateWeekReport(session, 'r-1', {
       thisWeekSchedules: {},
+      thisWeekExecutions: {},
       nextWeekSchedules: { 2: '  下周推进 D  ' },
     })
 
@@ -577,14 +595,14 @@ describe('week report payloads', () => {
     expect(payload.weekReportListThisStoreRows.updated[0]).toEqual(
       expect.objectContaining({
         id: 'this-old-1',
-        schedule: '旧计划1',
+        schedule: '',
         execution: '',
       }),
     )
     expect(payload.weekReportListThisStoreRows.updated[1]).toEqual(
       expect.objectContaining({
         id: 'this-old-2',
-        schedule: '旧计划2',
+        schedule: '',
         execution: '',
       }),
     )
@@ -595,15 +613,15 @@ describe('week report payloads', () => {
       'this-old-2',
     )
     expect(payload.weekReportListThisStoreRows.removed).toEqual([])
-    expect(payload.weekReportListNextStoreRows.added).toHaveLength(6)
-    expect(payload.weekReportListNextStoreRows.updated).toHaveLength(1)
-    expect(payload.weekReportListNextStoreRows.updated[0]?.id).toBe(
+    expect(payload.weekReportListNextStoreRows?.added).toHaveLength(6)
+    expect(payload.weekReportListNextStoreRows?.updated).toHaveLength(1)
+    expect(payload.weekReportListNextStoreRows?.updated[0]?.id).toBe(
       'next-old-1',
     )
-    expect(payload.weekReportListNextStoreRows.updated[0]?.schedule).toBe(
+    expect(payload.weekReportListNextStoreRows?.updated[0]?.schedule).toBe(
       '下周推进 D',
     )
-    expect(payload.weekReportListNextStoreRows.removed).toEqual([])
+    expect(payload.weekReportListNextStoreRows?.removed).toEqual([])
     expect(apiJsonPostMock.mock.calls[2]?.[1]).toBe(
       '/daily/record/rember/updateOrSave',
     )
@@ -657,28 +675,32 @@ describe('week report payloads', () => {
     expect(payload.title).toBe('2026年 - 第13周工作周报')
     expect(payload.weekReportListThisStoreRows.added).toHaveLength(6)
     expect(payload.weekReportListThisStoreRows.updated).toHaveLength(1)
-    expect(payload.weekReportListThisStoreRows.updated[0]).toEqual({
-      type: 'this',
-      id: 'this-old-1',
-      dayOfWeek: 1,
-      date: '周一/3.23',
-      schedule: '本周事项 A',
-      execution: '',
-      datedate: dateFromWeek(2026, 13, 1).toISOString(),
-    })
+    expect(payload.weekReportListThisStoreRows.updated[0]).toEqual(
+      expect.objectContaining({
+        type: 'this',
+        id: 'this-old-1',
+        dayOfWeek: 1,
+        date: '周一/3.23',
+        schedule: '本周事项 A',
+        execution: '',
+        datedate: dateFromWeek(2026, 13, 1).toISOString(),
+      }),
+    )
     expect(payload.weekReportListThisStoreRows.removed).toEqual([])
-    expect(payload.weekReportListNextStoreRows.added).toHaveLength(6)
-    expect(payload.weekReportListNextStoreRows.updated).toHaveLength(1)
-    expect(payload.weekReportListNextStoreRows.updated[0]).toEqual({
-      type: 'next',
-      id: 'next-old-1',
-      dayOfWeek: 2,
-      date: '周二/3.31',
-      schedule: '下周事项 B',
-      datedate: dateFromWeek(2026, 14, 2).toISOString(),
-    })
-    expect(payload.weekReportListNextStoreRows.removed).toEqual([])
-    expect(payload.weekReportListNextStoreRows.added[0]?.schedule).toBe('')
+    expect(payload.weekReportListNextStoreRows?.added).toHaveLength(6)
+    expect(payload.weekReportListNextStoreRows?.updated).toHaveLength(1)
+    expect(payload.weekReportListNextStoreRows?.updated[0]).toEqual(
+      expect.objectContaining({
+        type: 'next',
+        id: 'next-old-1',
+        dayOfWeek: 2,
+        date: '周二/3.31',
+        schedule: '下周事项 B',
+        datedate: dateFromWeek(2026, 14, 2).toISOString(),
+      }),
+    )
+    expect(payload.weekReportListNextStoreRows?.removed).toEqual([])
+    expect(payload.weekReportListNextStoreRows?.added[0]?.schedule).toBe('')
     expect(apiJsonPostMock.mock.calls[2]?.[1]).toBe(
       '/daily/record/rember/updateOrSave',
     )
@@ -735,6 +757,7 @@ describe('week report payloads', () => {
       year: next.year,
       week: next.week,
       thisWeekSchedules: { 1: '未来一周安排验证' },
+      thisWeekExecutions: { 1: '未来一周完成验证' },
       nextWeekSchedules: { 1: '未来两周预排' },
     })
 
@@ -745,10 +768,14 @@ describe('week report payloads', () => {
     expect(payload.title).toBe(`${next.year}年 - 第${next.week}周工作周报`)
     expect(payload.weekReportListThisStoreRows.added).toHaveLength(7)
     expect(payload.weekReportListThisStoreRows.added[0]).toEqual(
-      expect.objectContaining({ dayOfWeek: 1, execution: '未来一周安排验证' }),
+      expect.objectContaining({
+        dayOfWeek: 1,
+        schedule: '未来一周安排验证',
+        execution: '未来一周完成验证',
+      }),
     )
-    expect(payload.weekReportListNextStoreRows.added).toHaveLength(7)
-    expect(payload.weekReportListNextStoreRows.added[0]).toEqual(
+    expect(payload.weekReportListNextStoreRows?.added).toHaveLength(7)
+    expect(payload.weekReportListNextStoreRows?.added[0]).toEqual(
       expect.objectContaining({ dayOfWeek: 1 }),
     )
   })

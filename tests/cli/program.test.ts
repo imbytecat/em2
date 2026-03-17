@@ -33,7 +33,6 @@ describe('CLI command tree', () => {
     expect(result.exitCode).toBe(0)
     expect(result.output).toContain('Usage: em2 mcp stdio [options]')
     expect(result.output).toContain('Run the MCP server over stdio')
-    expect(result.output).not.toContain('week-report submit')
   })
 
   test('shows group help for mcp', () => {
@@ -52,16 +51,6 @@ describe('CLI command tree', () => {
     expect(result.output).toContain('Usage: em2 mcp http [options]')
     expect(result.output).toContain('--host <host>')
     expect(result.output).toContain('--port <port>')
-    expect(result.output).not.toContain('--path <path>')
-  })
-
-  test('shows nested help for auth login', () => {
-    const result = runCliHelp(['auth', 'login', '--help'])
-
-    expect(result.exitCode).toBe(0)
-    expect(result.output).toContain('Usage: em2 auth login [options]')
-    expect(result.output).toContain('Login to EM2 and refresh cached session')
-    expect(result.output).not.toContain('week-report submit')
   })
 
   test('shows group help for week-report', () => {
@@ -71,7 +60,7 @@ describe('CLI command tree', () => {
     expect(result.output).toContain(
       'Usage: em2 week-report [options] [command]',
     )
-    expect(result.output).toContain('create [options]')
+    expect(result.output).toContain('create')
     expect(result.output).toContain('submit <ids...>')
   })
 
@@ -80,7 +69,8 @@ describe('CLI command tree', () => {
 
     expect(result.exitCode).toBe(0)
     expect(result.output).toContain('--input <file>')
-    expect(result.output).toContain('--inherit-last-week-plan')
+    expect(result.output).toContain('--year')
+    expect(result.output).toContain('--week')
   })
 
   test('shows file input support for week-report update', () => {

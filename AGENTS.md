@@ -1,155 +1,159 @@
 # AGENTS.md
 
 ## Purpose
-Use this file as the repo-specific operating guide for coding agents working in `em2-cli`.
+Repo-specific operating guide for coding agents working in `em2-cli`.
+
 ## Project Snapshot
-`em2-cli` is a Bun + TypeScript CLI for EM2 automation.
-It supports direct CLI usage plus MCP stdio and MCP HTTP modes.
-The CLI is the main product; MCP is a transport layer over the same app and domain logic.
+`em2-cli` is a Bun + TypeScript CLI for EM2 weekly report automation.
+It supports direct CLI usage plus MCP stdio/HTTP modes.
+The CLI and MCP expose identical functionality with the same data formats.
+
 ## Toolchain
-- Runtime manager: `mise`
-- Runtime: Bun (`mise.toml` pins `bun = "latest"`)
-- Language: TypeScript with `type: "module"`
-- Formatter/linter: Biome
+- Runtime: Bun (pinned via `mise.toml`)
+- Language: TypeScript, `type: "module"`, strict mode
+- Formatter/linter: Biome (`biome check --write .`)
 - Typecheck: `tsc --noEmit`
 - Test runner: `bun:test`
-## Install
-Run from repo root: `bun install`
+
 ## Commands
-Use these exact commands from the repo root.
 ```bash
-# CLI
-bun run cli --help
-bun src/cli.ts --help
-bun run cli auth login
-bun run cli auth status
-
-# MCP
-bun run dev
-bun run dev:mcp
-bun run mcp
-bun run mcp:http -- --host 127.0.0.1 --port 3000
-
-# Build / lint / typecheck
-bun run build
+# Lint + format (rewrites files!)
 bun run check
+
+# Typecheck
 bun run typecheck
 
 # Tests
-bun test
-bun test tests/em2/week-report/service.test.ts
-bun test tests/em2/auth/crypto.test.ts
-bun test tests/app/server.test.ts
-bun test crypto
-bun test --test-name-pattern "base64"
+bun test                                          # all tests
+bun test tests/em2/week-report/service.test.ts    # single file
+bun test --test-name-pattern "base64"             # by name
+
+# CLI
+bun src/cli.ts auth login
+bun src/cli.ts week-report list
+bun src/cli.ts week-report create --input payload.json
+bun src/cli.ts week-report update <id> --input payload.json
+
+# MCP
+bun run mcp           # stdio mode
+bun run mcp:http      # HTTP mode
+
+# Build
+bun run build         # → dist/em2
 ```
-Important:
-- There is no `start` script.
-- `bun run check` runs `biome check --write .` and may rewrite files.
-- `bun test` discovers tests under `tests/**/*.test.ts`.
-- `bun run build` compiles `src/cli.ts` to `dist/em2`.
-## Verification Expectations
-Default verification order for code changes:
-1. `bun run check`
+
+## Verification Order
+1. `bun run check` (lint + format)
 2. `bun run typecheck`
 3. `bun test`
-For a narrow change, run the closest test first:
-- `bun test tests/em2/auth/crypto.test.ts`
-- `bun test tests/app/server.test.ts`
-- `bun test tests/em2/week-report/service.test.ts`
-- `bun test --test-name-pattern "env validation"`
+
 ## Repository Layout
 ```text
 src/
-  cli.ts               # Bun entrypoint; keep thin
-  cli/                 # Commander command tree and CLI I/O helpers
-  app/                 # Session-aware operations bridging CLI/MCP to domains
-  mcp/                 # stdio/http transport wiring only
+  cli.ts               # Entrypoint — keep thin
+  cli/                  # Commander tree, CLI I/O
+  app/                  # Session-aware operations bridging CLI/MCP → domains
+    week-report-input.ts # External "days" format ↔ internal format conversion
+  mcp/                  # stdio/http transport wiring only
   domains/em2/
-    auth/              # login, captcha, crypto, session persistence, HTTP client
-    week-report/       # week-report contracts, payload shaping, service logic
-    shared/            # shared EM2 request helpers
+    auth/               # Login, captcha, crypto, session, HTTP client
+    week-report/        # EM2 API contracts, payload shaping, service logic
+    shared/             # Shared EM2 request helpers (ofetch-based)
   shared/
-    config/            # app constants and env bootstrap
-    mcp/               # MCP result helpers
-    types/             # shared type guards and EM2 types
-  tools/               # MCP tool registration; delegate to app operations
-tests/                 # bun:test suites roughly mirroring source areas
+    config/             # App constants, env bootstrap
+    mcp/                # MCP result helpers
+    types/              # Type guards, EM2 session types
+  tools/                # MCP tool registration — delegates to app operations
+tests/                  # bun:test suites mirroring source areas
 ```
+
+## Data Format — "days" API
+CLI and MCP both use the same **per-day** format. Internal conversion to EM2's split format is handled by `daysInputToWeekReportInput()` in `src/app/week-report-input.ts`.
+
+External (what users/AI see):
+```json
+{
+  "days": {
+    "1": {"schedule": "周一安排", "execution": "周一完成"},
+    "2": {"schedule": "周二安排", "execution": "周二完成"}
+  }
+}
+```
+
+Internal (what EM2 API needs — never expose this):
+```json
+{
+  "thisWeekSchedules": {"1": "周一安排", "2": "周二安排"},
+  "thisWeekExecutions": {"1": "周一完成", "2": "周二完成"}
+}
+```
+
+Key rules:
+- `weekSummary` and `projectProgress` are always empty strings — don't expose them.
+- `nextWeekSchedules` and `inheritLastWeekPlan` are removed — don't add them back.
+- Days 1–7 all valid (Mon–Sun), not just weekdays.
+
 ## Architecture Boundaries
-- Keep `src/cli.ts` as a bootstrap entrypoint, not a logic dump.
-- Keep command definitions and parsing in `src/cli/`.
-- Keep `src/app/operations.ts` as the bridge between CLI/MCP layers and domain services.
-- Keep `src/app/server.ts` thin; it should assemble MCP tools, not own business logic.
-- Keep authenticated EM2 behavior in `src/domains/em2/auth/`.
-- Keep week-report payload construction and parsing in `src/domains/em2/week-report/`.
-- Keep MCP tool registration in `src/tools/`; tools should call app operations.
-- Keep transport-specific concerns in `src/mcp/stdio.ts` and `src/mcp/http.ts`.
+- `src/cli.ts` — bootstrap only, no logic.
+- `src/cli/` — command definitions, argument parsing.
+- `src/app/operations.ts` — bridge between CLI/MCP and domain services.
+- `src/tools/` — MCP tool registration; call app operations, don't own logic.
+- `src/domains/em2/week-report/service.ts` — EM2 API calls, row construction.
+- `src/domains/em2/week-report/domain.ts` — pure date/row helpers, no I/O.
+- `src/mcp/` — transport only (stdio/http).
+
 ## Formatting and Imports
-Biome is authoritative.
-- Use spaces for indentation and LF line endings.
-- Use single quotes in TypeScript files.
-- Omit semicolons where Biome does.
-- Let Biome organize imports.
-- Prefer external imports first, then internal alias imports.
-- Prefer `@/...` aliases over long relative paths.
-- Use `import type` for type-only imports.
-- Avoid wildcard imports.
-Common aliases: `@/app/...`, `@/cli/...`, `@/domains/...`, `@/shared/...`, `@/tools/...`.
-## Naming Conventions
-- Files: kebab-case
-- Functions and variables: camelCase
-- Types and interfaces: PascalCase
-- True constants: UPPER_SNAKE_CASE
-## TypeScript Rules
-`tsconfig.json` is strict. Respect the current settings and patterns.
-- `strict: true`
-- `noUncheckedIndexedAccess: true`
-- `noImplicitOverride: true`
-- `verbatimModuleSyntax: true`
-- `moduleResolution: bundler`
-- Do not introduce `any`.
-- Prefer `unknown` at untyped boundaries, then narrow explicitly.
-- Reuse helpers in `src/shared/types/object.ts` when parsing unknown payloads.
-- Keep shared EM2 types in `src/shared/types/em2.ts`; keep domain-local types local unless reused.
-- Use typed `ofetch` generics when the response shape is known.
+Biome is authoritative. Run `bun run check` after changes.
+- Spaces, LF, single quotes, no semicolons.
+- `import type` for type-only imports.
+- `@/...` aliases over relative paths (`@/app/...`, `@/domains/...`, `@/shared/...`).
+- External imports first, then internal alias imports (Biome auto-sorts).
+- No wildcard imports.
+
+## Naming
+- Files: `kebab-case`
+- Functions/variables: `camelCase`
+- Types/interfaces: `PascalCase`
+- True constants: `UPPER_SNAKE_CASE`
+
+## TypeScript
+`tsconfig.json` is strict with `noUncheckedIndexedAccess` and `verbatimModuleSyntax`.
+- No `any`. Use `unknown` at boundaries, then narrow with helpers from `src/shared/types/object.ts`.
+- Keep domain-local types local unless reused across layers.
+
 ## Error Handling
-Follow existing repo patterns instead of inventing new ones.
-- Normalize surfaced errors with `error instanceof Error ? error.message : String(error)`.
-- Throw `Error` with actionable user-facing messages.
-- Keep result handling aligned with shapes like `status` and `errorMessage`.
-- Do not silently swallow important failures.
-- Empty `catch {}` should stay rare and only be used for intentionally ignorable cases.
-In practice, app operations throw actionable errors such as `创建失败: ...`, and MCP helpers convert unknown failures into printable responses.
-## Environment and Config
-- Define env parsing in `src/shared/config/env.ts`.
-- Access runtime env through `env` from `src/shared/config/runtime.ts`.
-- Avoid direct `process.env` access outside config bootstrap and tests.
-- Reuse constants from `src/shared/config/app.ts`.
-- Be careful in tests: importing runtime `env` triggers validation.
-## HTTP, Session, and MCP Rules
-- Use the existing EM2 request helpers instead of ad hoc request code.
-- Use `createEM2Fetch(session)` from `src/domains/em2/auth/http.ts` rather than raw `fetch`.
-- Preserve cookie handling through the existing request interceptors.
-- Use `.raw()` only when you need headers or status.
-- Be careful when editing `src/domains/em2/auth/client.ts` or `src/domains/em2/auth/http.ts`; they affect login and session persistence.
-- Validate MCP tool inputs with `zod`.
-- Route authenticated MCP work through app operations.
-- Return MCP responses through helpers in `src/shared/mcp/result.ts`.
-## Testing Conventions
-- Use `bun:test`.
-- Keep tests under `tests/**/*.test.ts`.
-- Mirror source structure where practical.
-- Keep tests deterministic; avoid live network dependencies.
-- Use `mock.module(...)` when isolating domain or service dependencies.
-- Prefer helper functions and table-driven cases for parsing and date logic.
-- When testing modules that read env at import time, set `process.env` before the import.
-## Local Instruction Files
-Checked in this repo at the time of writing: `.cursor/rules/` not present, `.cursorrules` not present, `.github/copilot-instructions.md` not present.
-If any of those files are added later, treat them as higher-priority supplements to this document.
+- Throw `Error` with actionable user-facing messages (e.g. `创建失败: ...`).
+- Normalize: `error instanceof Error ? error.message : String(error)`.
+- MCP tools wrap via `handleToolAction` → `unknownErrorResult`.
+- Don't silently swallow failures.
+
+## HTTP and Session
+- Use `createEM2Fetch(session)` — never raw `fetch`.
+- Cookie handling is in request interceptors; don't bypass.
+- All authenticated work goes through app operations → domain services.
+- Content-Type for JSON POST/PUT: `application/json;charset=UTF-8`.
+
+## MCP Tool Design
+- Validate inputs with Zod schemas.
+- Keep schemas minimal — only expose what users actually need.
+- `days` is the only content field; `weekSummary`/`projectProgress` hardcoded empty.
+- Include a JSON **调用示例** in the tool `description` so AI agents know the exact format.
+- Return results via `textResult()` / `jsonTextResult()` from `src/shared/mcp/result.ts`.
+
+## Testing
+- `bun:test`, files under `tests/**/*.test.ts`.
+- Keep tests deterministic — no live network calls in unit tests.
+- Use `mock.module(...)` to isolate dependencies.
+- E2E validation against real API: run CLI commands manually, not in unit tests.
+- When testing modules that read env at import time, set `process.env` before import.
+
+## Environment
+- Env parsing in `src/shared/config/env.ts` — don't use `process.env` elsewhere.
+- `.env` has: `EM2_BASE_URL`, `EM2_USERNAME`, `EM2_PASSWORD`, `CJY_USER`, `CJY_PASS`, `CJY_SOFTID`.
+
 ## Common Pitfalls
-- Do not invent a `bun run start` workflow.
-- Do not bypass app/domain layers with one-off request code.
-- Do not replace validated env access with direct `process.env` reads in runtime code.
-- Do not assume `bun run check` is read-only.
-- Do not leave business logic inside transport/bootstrap files.
+- `bun run check` rewrites files — don't assume it's read-only.
+- No `bun run start` — doesn't exist.
+- Don't bypass app/domain layers with one-off request code.
+- Don't expose internal EM2 field names (`thisWeekSchedules`) in user-facing APIs.
+- Don't add `weekSummary`/`projectProgress`/`nextWeekSchedules` back to MCP or CLI.

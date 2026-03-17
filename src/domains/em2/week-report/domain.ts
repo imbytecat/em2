@@ -52,6 +52,40 @@ export function assertValidISOWeek(year: number, week: number): void {
 }
 
 export interface WeekReportDayRow {
+  id: string
+  enabled: boolean
+  creationId: string
+  creationName: string
+  modificationId: string
+  modificationName: string
+  orderNo: number
+  formCode: string
+  parentId: string | null
+  index: number
+  depth: number
+  expanded: boolean
+  expandable: boolean
+  checked: boolean | null
+  leaf: boolean
+  cls: string
+  iconCls: string
+  icon: string
+  glyph: string
+  root: boolean
+  isLast: boolean
+  isFirst: boolean
+  allowDrop: boolean
+  allowDrag: boolean
+  loaded: boolean
+  loading: boolean
+  href: string
+  hrefTarget: string
+  qtip: string
+  qtitle: string
+  qshowDelay: number
+  children: null
+  visible: boolean
+  text: string
   type: 'this' | 'next'
   dayOfWeek: number
   datedate: string
@@ -63,43 +97,49 @@ export interface WeekReportDayRow {
 export interface WeekReportInput {
   year?: number
   week?: number
-  thisWeekSchedules?: Record<number, string>
-  nextWeekSchedules?: Record<number, string>
+  thisWeekSchedules?: Record<string, string>
+  thisWeekExecutions?: Record<string, string>
+  nextWeekSchedules?: Record<string, string>
   inheritLastWeekPlan?: boolean
   weekSummary?: string
   projectProgress?: string
 }
 
+function createCrudModelId(type: 'this' | 'next', dayOfWeek: number): string {
+  const base = type === 'this' ? 8 : 15
+  return `Airsoft.common.model.CrudModel-${base + dayOfWeek - 1}`
+}
+
 export function normalizeSchedules(
-  schedules: Record<number, string> | undefined,
-): Record<number, string> {
+  schedules: Record<string, string> | undefined,
+): Record<string, string> {
   if (!schedules) return {}
-  const normalized: Record<number, string> = {}
+  const normalized: Record<string, string> = {}
   for (let day = 1; day <= 7; day++) {
-    const raw = schedules[day]
+    const raw = schedules[day] ?? schedules[String(day)]
     if (raw === undefined) continue
-    normalized[day] = raw.trim()
+    normalized[String(day)] = raw.trim()
   }
   return normalized
 }
 
 export function pickSchedulesFromRows(
   rows: Array<Record<string, unknown>>,
-): Record<number, string> {
+): Record<string, string> {
   return pickRowTextsFromRows(rows, 'schedule')
 }
 
 export function pickExecutionsFromRows(
   rows: Array<Record<string, unknown>>,
-): Record<number, string> {
+): Record<string, string> {
   return pickRowTextsFromRows(rows, 'execution')
 }
 
 function pickRowTextsFromRows(
   rows: Array<Record<string, unknown>>,
   field: 'schedule' | 'execution',
-): Record<number, string> {
-  const schedules: Record<number, string> = {}
+): Record<string, string> {
+  const schedules: Record<string, string> = {}
 
   for (const row of rows) {
     const rawDay = row.dayOfWeek
@@ -116,7 +156,7 @@ function pickRowTextsFromRows(
 
     const schedule = row[field]
     if (typeof schedule === 'string') {
-      schedules[dayOfWeek] = schedule
+      schedules[String(dayOfWeek)] = schedule
     }
   }
 
@@ -127,24 +167,60 @@ export function buildDayRows(
   year: number,
   week: number,
   type: 'this' | 'next',
-  schedules: Record<number, string>,
-  executions?: Record<number, string>,
+  schedules: Record<string, string>,
+  executions?: Record<string, string>,
 ): WeekReportDayRow[] {
   const dayNames = ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
   const actualWeek = type === 'next' ? week + 1 : week
 
   const rows: WeekReportDayRow[] = []
   for (let dayOfWeek = 1; dayOfWeek <= 7; dayOfWeek++) {
-    const schedule = schedules[dayOfWeek] ?? ''
+    const schedule = schedules[String(dayOfWeek)] ?? ''
     const d = dateFromWeek(year, actualWeek, dayOfWeek)
     const dateLabel = `${dayNames[dayOfWeek - 1]}/${d.getMonth() + 1}.${d.getDate()}`
     rows.push({
+      id: createCrudModelId(type, dayOfWeek),
+      enabled: false,
+      creationId: '',
+      creationName: '',
+      modificationId: '',
+      modificationName: '',
+      orderNo: 0,
+      formCode: '',
+      parentId: null,
+      index: -1,
+      depth: 0,
+      expanded: false,
+      expandable: true,
+      checked: null,
+      leaf: false,
+      cls: '',
+      iconCls: '',
+      icon: '',
+      glyph: '',
+      root: false,
+      isLast: false,
+      isFirst: false,
+      allowDrop: true,
+      allowDrag: true,
+      loaded: false,
+      loading: false,
+      href: '',
+      hrefTarget: '',
+      qtip: '',
+      qtitle: '',
+      qshowDelay: 0,
+      children: null,
+      visible: true,
+      text: '',
       type,
       dayOfWeek,
       datedate: d.toISOString(),
       date: dateLabel,
       schedule,
-      ...(type === 'this' ? { execution: executions?.[dayOfWeek] ?? '' } : {}),
+      ...(type === 'this'
+        ? { execution: executions?.[String(dayOfWeek)] ?? '' }
+        : {}),
     })
   }
 

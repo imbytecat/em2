@@ -113,9 +113,14 @@ bun run cli week-report update REPORT_ID --week-summary "补充说明"
   "year": 2026,
   "week": 12,
   "thisWeekSchedules": {
-    "1": "完成接口联调",
+    "1": "接口联调",
     "2": "修复问题",
     "5": "回归验证"
+  },
+  "thisWeekExecutions": {
+    "1": "完成接口联调",
+    "2": "已修复主要问题",
+    "5": "完成回归验证"
   },
   "nextWeekSchedules": {
     "1": "准备发布",

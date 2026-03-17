@@ -1,4 +1,4 @@
-import { Command, InvalidArgumentError, Option } from 'commander'
+import { Command } from 'commander'
 import {
   createWeekReportEntry,
   deleteWeekReportEntries,
@@ -10,126 +10,27 @@ import {
   updateWeekReportEntry,
 } from '@/app/operations'
 import {
-  parseSchedulesJson,
+  daysInputToWeekReportInput,
   parseWeek,
   parseYear,
-  toWeekReportInput,
 } from '@/app/week-report-input'
 import { startMcpHttpServer } from '@/mcp/http'
 import { startMcpStdioServer } from '@/mcp/stdio'
 import { APP_NAME, APP_VERSION } from '@/shared/config/app'
-import { loadWeekReportInputFile, mergeWeekReportInput } from './input'
+import { loadDaysInputFile } from './input'
 import { printJson, runCommand } from './output'
-
-interface WeekReportCommandOptions {
-  input?: string
-  year?: number
-  week?: number
-  thisWeekSchedules?: Record<number, string>
-  nextWeekSchedules?: Record<number, string>
-  inheritLastWeekPlan?: boolean
-  weekSummary?: string
-  projectProgress?: string
-}
 
 interface McpHttpCommandOptions {
   host: string
   port: number
 }
 
-function wrapArgumentParser<T>(parser: (value: string) => T) {
-  return (value: string) => {
-    try {
-      return parser(value)
-    } catch (error) {
-      throw new InvalidArgumentError(
-        error instanceof Error ? error.message : String(error),
-      )
-    }
-  }
-}
-
-function parseInteger(value: string, label: string) {
-  const parsed = Number(value)
-  if (!Number.isInteger(parsed)) {
-    throw new InvalidArgumentError(`${label} must be an integer`)
-  }
-
-  return parsed
-}
-
-const parseYearOption = wrapArgumentParser((value: string) =>
-  parseYear(parseInteger(value, 'year')),
-)
-
-const parseWeekOption = wrapArgumentParser((value: string) =>
-  parseWeek(parseInteger(value, 'week')),
-)
-
 function parsePositiveInteger(value: string, label: string) {
-  const parsed = parseInteger(value, label)
-  if (parsed <= 0) {
-    throw new InvalidArgumentError(`${label} must be greater than 0`)
+  const parsed = Number(value)
+  if (!Number.isInteger(parsed) || parsed <= 0) {
+    throw new Error(`${label} must be a positive integer`)
   }
-
   return parsed
-}
-
-const parseScheduleJsonOption = wrapArgumentParser((value: string) =>
-  parseSchedulesJson(value),
-)
-
-async function buildWeekReportInputFromOptions(
-  options: WeekReportCommandOptions,
-) {
-  const fromFile = options.input
-    ? await loadWeekReportInputFile(options.input)
-    : {}
-
-  return toWeekReportInput(
-    mergeWeekReportInput(fromFile, {
-      year: options.year,
-      week: options.week,
-      thisWeekSchedules: options.thisWeekSchedules,
-      nextWeekSchedules: options.nextWeekSchedules,
-      inheritLastWeekPlan: options.inheritLastWeekPlan,
-      weekSummary: options.weekSummary,
-      projectProgress: options.projectProgress,
-    }),
-  )
-}
-
-function addWeekReportOptions(
-  command: Command,
-  options: { includeInheritOption: boolean },
-) {
-  command
-    .option('--input <file>', 'Read week report payload from a JSON file')
-    .option('--year <year>', 'ISO year', parseYearOption)
-    .option('--week <week>', 'ISO week number', parseWeekOption)
-    .option(
-      '--this-week-schedules <json>',
-      'JSON object for current week schedules',
-      parseScheduleJsonOption,
-    )
-    .option(
-      '--next-week-schedules <json>',
-      'JSON object for next week schedules',
-      parseScheduleJsonOption,
-    )
-    .option('--week-summary <text>', 'Week summary text')
-    .option('--project-progress <text>', 'Project progress text')
-
-  if (options.includeInheritOption) {
-    command.addOption(
-      new Option(
-        '--inherit-last-week-plan',
-        'Inherit last week plan when creating',
-      ).default(undefined),
-    )
-  }
-
-  return command
 }
 
 export function createCliProgram() {
@@ -146,11 +47,9 @@ export function createCliProgram() {
       `
 Examples:
   $ em2 auth login
-  $ em2 week-report list --page 1 --limit 20
-  $ em2 week-report get REPORT_ID
+  $ em2 week-report list
   $ em2 week-report create --input payload.json
   $ em2 mcp stdio
-  $ em2 mcp http --host 127.0.0.1 --port 3000
 `,
     )
 
@@ -178,16 +77,6 @@ Examples:
   const weekReport = program
     .command('week-report')
     .description('Week report commands')
-    .addHelpText(
-      'after',
-      `
-Examples:
-  $ em2 week-report list
-  $ em2 week-report get REPORT_ID
-  $ em2 week-report create --input payload.json
-  $ em2 week-report update REPORT_ID --week-summary "补充说明"
-`,
-    )
 
   weekReport
     .command('list')
@@ -195,13 +84,13 @@ Examples:
     .option(
       '--page <page>',
       'Page number',
-      (value: string) => parsePositiveInteger(value, 'page'),
+      (v: string) => parsePositiveInteger(v, 'page'),
       1,
     )
     .option(
       '--limit <limit>',
       'Page size',
-      (value: string) => parsePositiveInteger(value, 'limit'),
+      (v: string) => parsePositiveInteger(v, 'limit'),
       10,
     )
     .action((options: { page: number; limit: number }) =>
@@ -220,31 +109,36 @@ Examples:
       }),
     )
 
-  addWeekReportOptions(
-    weekReport.command('create').description('Create a week report'),
-    { includeInheritOption: true },
-  ).action((options: WeekReportCommandOptions) =>
-    runCommand(async () => {
-      printJson(
-        await createWeekReportEntry(
-          await buildWeekReportInputFromOptions(options),
-        ),
-      )
-    }),
-  )
+  weekReport
+    .command('create')
+    .description('Create a week report')
+    .requiredOption('--input <file>', 'JSON file with days data')
+    .option('--year <year>', 'ISO year', (v: string) => parseYear(Number(v)))
+    .option('--week <week>', 'ISO week number', (v: string) =>
+      parseWeek(Number(v)),
+    )
+    .action((options: { input: string; year?: number; week?: number }) =>
+      runCommand(async () => {
+        const daysInput = await loadDaysInputFile(options.input)
+        if (options.year !== undefined) daysInput.year = options.year
+        if (options.week !== undefined) daysInput.week = options.week
+        printJson(
+          await createWeekReportEntry(daysInputToWeekReportInput(daysInput)),
+        )
+      }),
+    )
 
-  addWeekReportOptions(
-    weekReport.command('update <id>').description('Update a week report'),
-    { includeInheritOption: false },
-  ).action((id: string, options: WeekReportCommandOptions) =>
-    runCommand(async () => {
-      await updateWeekReportEntry(
-        id,
-        await buildWeekReportInputFromOptions(options),
-      )
-      console.log(`Updated week report ${id}`)
-    }),
-  )
+  weekReport
+    .command('update <id>')
+    .description('Update a week report')
+    .requiredOption('--input <file>', 'JSON file with days data')
+    .action((id: string, options: { input: string }) =>
+      runCommand(async () => {
+        const daysInput = await loadDaysInputFile(options.input)
+        await updateWeekReportEntry(id, daysInputToWeekReportInput(daysInput))
+        console.log(`Updated week report ${id}`)
+      }),
+    )
 
   weekReport
     .command('delete <ids...>')
@@ -280,7 +174,7 @@ Examples:
     .option(
       '--port <port>',
       'Port to bind the HTTP server to',
-      (value: string) => parsePositiveInteger(value, 'port'),
+      (v: string) => parsePositiveInteger(v, 'port'),
       3000,
     )
     .action((options: McpHttpCommandOptions) =>

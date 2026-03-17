@@ -8,7 +8,10 @@ import {
   submitWeekReportEntries,
   updateWeekReportEntry,
 } from '@/app/operations'
-import { dayScheduleSchema, toWeekReportInput } from '@/app/week-report-input'
+import {
+  dayEntrySchema,
+  daysInputToWeekReportInput,
+} from '@/app/week-report-input'
 import {
   jsonTextResult,
   textResult,
@@ -68,8 +71,18 @@ export function registerWeekReportTools(server: McpServer) {
   server.registerTool(
     'em2.week-report.create',
     {
-      description:
-        '新增工作周报。默认当前年份和周次。支持补写近期往期周报（如周一补上周的），但过早的周次会被服务端拒绝。本周完成情况按天填写（1~5 为工作日，6~7 周末可填"周末放假"或留空），下周工作安排可选。默认无状态创建（不带入上周计划），可显式开启带入。',
+      description: `新增工作周报。按天填写每日工作安排和完成情况，周一到周日（1~7）均可填写。
+
+调用示例：
+{
+  "days": {
+    "1": {"schedule":"周一安排","execution":"周一完成"},
+    "2": {"schedule":"周二安排","execution":"周二完成"},
+    "3": {"schedule":"周三安排","execution":"周三完成"},
+    "4": {"schedule":"周四安排","execution":"周四完成"},
+    "5": {"schedule":"周五安排","execution":"周五完成"}
+  }
+}`,
       inputSchema: {
         year: z.number().int().optional().describe('年份，默认当前年'),
         week: z
@@ -78,26 +91,19 @@ export function registerWeekReportTools(server: McpServer) {
           .min(1)
           .max(53)
           .optional()
-          .describe('周次，默认当前周。可指定上周周次来补写'),
-        thisWeekSchedules: dayScheduleSchema.describe(
-          '本周每日完成情况，key 为 1~7（周一~周日）',
-        ),
-        nextWeekSchedules: dayScheduleSchema.describe(
-          '下周每日工作安排（可选），key 为 1~7（周一~周日）',
-        ),
-        inheritLastWeekPlan: z
-          .boolean()
-          .default(false)
+          .describe('周次，默认当前周'),
+        days: z
+          .record(z.string(), dayEntrySchema)
           .describe(
-            '是否带入上周的下周计划作为本周默认项，默认 false（无状态）',
+            '每日工作内容。key 为 "1"~"7"（"1"=周一，"7"=周日），value 为 {schedule, execution}。一周7天均可填写。',
           ),
-        weekSummary: z.string().optional().describe('本周工作总结'),
-        projectProgress: z.string().optional().describe('项目进展'),
       },
     },
     (input) =>
       handleToolAction(async () => {
-        const result = await createWeekReportEntry(toWeekReportInput(input))
+        const result = await createWeekReportEntry(
+          daysInputToWeekReportInput(input),
+        )
         return textResult(
           `✅ 周报创建成功（id: ${result.model?.id}, ${result.model?.title}）`,
         )
@@ -107,25 +113,32 @@ export function registerWeekReportTools(server: McpServer) {
   server.registerTool(
     'em2.week-report.update',
     {
-      description:
-        '编辑已有的工作周报（仅限未提交的）。需提供周报 ID（可通过 list 查询获得），只更新传入的字段。注意：传入 thisWeekSchedules 或 nextWeekSchedules 会整体覆盖对应的每日数据。',
+      description: `编辑已有的工作周报（仅限未提交的）。传入 days 会整体覆盖每日数据，周一到周日（1~7）均可填写。
+
+调用示例：
+{
+  "id": "报表ID",
+  "days": {
+    "1": {"schedule":"改后周一安排","execution":"改后周一完成"},
+    "2": {"schedule":"改后周二安排","execution":"改后周二完成"}
+  }
+}`,
       inputSchema: {
         id: z.string().describe('周报 ID（从 list 接口获取）'),
-        year: z.number().int().optional().describe('年份'),
-        week: z.number().int().min(1).max(53).optional().describe('周次'),
-        thisWeekSchedules: dayScheduleSchema.describe(
-          '本周每日完成情况（传入则整体覆盖）',
-        ),
-        nextWeekSchedules: dayScheduleSchema.describe(
-          '下周每日工作安排（传入则整体覆盖）',
-        ),
-        weekSummary: z.string().optional().describe('本周工作总结'),
-        projectProgress: z.string().optional().describe('项目进展'),
+        days: z
+          .record(z.string(), dayEntrySchema)
+          .optional()
+          .describe(
+            '每日工作内容（传入则整体覆盖所有天）。key 为 "1"~"7"（"1"=周一，"7"=周日），value 为 {schedule, execution}。',
+          ),
       },
     },
-    ({ id, ...input }) =>
+    ({ id, days }) =>
       handleToolAction(async () => {
-        await updateWeekReportEntry(id, toWeekReportInput(input))
+        await updateWeekReportEntry(
+          id,
+          daysInputToWeekReportInput({ days: days ?? {} }),
+        )
         return textResult(`✅ 周报更新成功（id: ${id}）`)
       }),
   )
@@ -133,8 +146,7 @@ export function registerWeekReportTools(server: McpServer) {
   server.registerTool(
     'em2.week-report.delete',
     {
-      description:
-        '删除工作周报。近期的周报（含已提交的）可以删除，较早的周报可能受服务端限制无法删除。支持批量删除。',
+      description: '删除工作周报。支持批量删除。',
       inputSchema: {
         ids: z.array(z.string()).min(1).describe('要删除的周报 ID 列表'),
       },
@@ -149,8 +161,7 @@ export function registerWeekReportTools(server: McpServer) {
   server.registerTool(
     'em2.week-report.submit',
     {
-      description:
-        '提交/审核工作周报。提交后立即进入已审核状态。近期提交的周报仍可通过删除撤回，但较早的周报提交后可能无法删除。建议确认内容无误后再提交。支持批量提交。',
+      description: '提交/审核工作周报。提交后进入已审核状态。支持批量提交。',
       inputSchema: {
         ids: z.array(z.string()).min(1).describe('要提交的周报 ID 列表'),
       },

@@ -63,8 +63,8 @@ export async function apiJsonPost<T>(
   return requestWithAuth(session, path, {
     method: 'POST',
     headers: {
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
+      'Content-Type': 'application/json;charset=UTF-8',
+      Accept: 'application/json, text/plain, */*',
     },
     body: JSON.stringify(data),
   })
@@ -79,8 +79,8 @@ export async function apiPut<T>(
   return requestWithAuth(session, `${path}/${id}`, {
     method: 'PUT',
     headers: {
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
+      'Content-Type': 'application/json;charset=UTF-8',
+      Accept: 'application/json, text/plain, */*',
     },
     body: JSON.stringify(data),
   })

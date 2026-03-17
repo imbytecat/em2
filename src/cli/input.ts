@@ -1,25 +1,7 @@
 import { readFile } from 'node:fs/promises'
-import { parseWeekReportInputObject } from '@/app/week-report-input'
-import type { WeekReportInput } from '@/domains/em2/week-report/domain'
+import { type DaysInput, parseDaysInputObject } from '@/app/week-report-input'
 
-export function mergeWeekReportInput(
-  base: WeekReportInput,
-  overrides: Partial<WeekReportInput>,
-): WeekReportInput {
-  const merged: WeekReportInput = { ...base }
-
-  for (const [key, value] of Object.entries(overrides)) {
-    if (value !== undefined) {
-      Reflect.set(merged, key, value)
-    }
-  }
-
-  return merged
-}
-
-export async function loadWeekReportInputFile(
-  filePath: string,
-): Promise<WeekReportInput> {
+export async function loadDaysInputFile(filePath: string): Promise<DaysInput> {
   let text: string
 
   try {
@@ -40,5 +22,5 @@ export async function loadWeekReportInputFile(
     )
   }
 
-  return parseWeekReportInputObject(parsed)
+  return parseDaysInputObject(parsed)
 }
