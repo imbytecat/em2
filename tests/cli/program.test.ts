@@ -52,7 +52,7 @@ describe('CLI command tree', () => {
     expect(result.output).toContain('Usage: em2 mcp http [options]')
     expect(result.output).toContain('--host <host>')
     expect(result.output).toContain('--port <port>')
-    expect(result.output).toContain('--path <path>')
+    expect(result.output).not.toContain('--path <path>')
   })
 
   test('shows nested help for auth login', () => {

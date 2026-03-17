@@ -10,7 +10,3 @@ export async function runCommand(action: () => Promise<void>) {
 export function printJson(value: unknown) {
   console.log(JSON.stringify(value, null, 2))
 }
-
-export function printSuccess(message: string) {
-  console.log(message)
-}

@@ -1,10 +1,10 @@
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
 import { createMcpServer } from '@/app/server'
+import { APP_NAME } from '@/shared/config/app'
 
 interface StartMcpHttpServerOptions {
   host: string
   port: number
-  path: string
 }
 
 interface McpHttpSession {
@@ -13,34 +13,20 @@ interface McpHttpSession {
 
 type McpHttpSessions = Map<string, McpHttpSession>
 
-function normalizePath(path: string) {
-  return path.startsWith('/') ? path : `/${path}`
-}
+const MCP_HTTP_PATH = '/mcp'
 
-function createMetadataResponse(path: string) {
+function createMetadataResponse() {
   return new Response(
     JSON.stringify({
-      name: 'em2',
+      name: APP_NAME,
       protocol: 'mcp',
       transport: 'streamable-http',
-      endpoint: path,
+      endpoint: MCP_HTTP_PATH,
     }),
     {
       headers: { 'content-type': 'application/json; charset=utf-8' },
     },
   )
-}
-
-function createStopSignal() {
-  let resolveStopped: (() => void) | undefined
-  const stopped = new Promise<void>((resolve) => {
-    resolveStopped = resolve
-  })
-
-  return {
-    resolve: () => resolveStopped?.(),
-    stopped,
-  }
 }
 
 async function handleExistingSessionRequest(
@@ -97,19 +83,21 @@ async function handleInitializeRequest(
 
 export async function startMcpHttpServer(options: StartMcpHttpServerOptions) {
   const sessions: McpHttpSessions = new Map()
-  const path = normalizePath(options.path)
-  const stopSignal = createStopSignal()
+  let resolveStopped: (() => void) | undefined
+  const stopped = new Promise<void>((resolve) => {
+    resolveStopped = resolve
+  })
 
   const server = Bun.serve({
     hostname: options.host,
     port: options.port,
     idleTimeout: 255,
     routes: {
-      '/': createMetadataResponse(path),
+      '/': createMetadataResponse(),
     },
     fetch: async (request) => {
       const url = new URL(request.url)
-      if (url.pathname !== path) {
+      if (url.pathname !== MCP_HTTP_PATH) {
         return new Response('Not Found', { status: 404 })
       }
 
@@ -124,17 +112,17 @@ export async function startMcpHttpServer(options: StartMcpHttpServerOptions) {
   })
 
   console.log(
-    `MCP HTTP server listening on http://${options.host}:${options.port}${path}`,
+    `MCP HTTP server listening on http://${options.host}:${options.port}${MCP_HTTP_PATH}`,
   )
 
   const stop = () => {
     server.stop(true)
     sessions.clear()
-    stopSignal.resolve()
+    resolveStopped?.()
   }
 
   process.once('SIGINT', stop)
   process.once('SIGTERM', stop)
 
-  await stopSignal.stopped
+  await stopped
 }

@@ -88,8 +88,13 @@ bun run mcp
 启动 MCP HTTP 模式：
 
 ```bash
-bun run mcp:http -- --host 127.0.0.1 --port 3000 --path /mcp
+bun run mcp:http -- --host 127.0.0.1 --port 3000
 ```
+
+说明：
+
+- 服务根路径 `/` 只返回一段简短的元信息 JSON，方便确认服务已经启动
+- MCP 客户端真正应连接的 endpoint 是 `http://127.0.0.1:3000/mcp`
 
 ## 创建/更新周报
 

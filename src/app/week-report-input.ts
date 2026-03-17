@@ -36,6 +36,20 @@ export const weekReportInputSchema = z.object({
   projectProgress: z.string().optional(),
 })
 
+function parseWithSchema<T>(
+  schema: z.ZodType<T>,
+  value: unknown,
+  fallbackMessage: string,
+) {
+  const result = schema.safeParse(value)
+  if (!result.success) {
+    const issue = result.error.issues[0]
+    throw new Error(issue?.message ?? fallbackMessage)
+  }
+
+  return result.data
+}
+
 export function toWeekReportInput(
   source: WeekReportInputSource,
 ): WeekReportInput {
@@ -56,41 +70,23 @@ export function parseSchedulesJson(value: string | undefined) {
   }
 
   const parsed: unknown = JSON.parse(value)
-  const result = dayScheduleSchema.safeParse(parsed)
-  if (!result.success) {
-    const issue = result.error.issues[0]
-    throw new Error(issue?.message ?? 'schedule JSON is invalid')
-  }
-
-  return result.data
+  return parseWithSchema(dayScheduleSchema, parsed, 'schedule JSON is invalid')
 }
 
 export function parseYear(value: number | undefined) {
-  const result = yearSchema.safeParse(value)
-  if (!result.success) {
-    const issue = result.error.issues[0]
-    throw new Error(issue?.message ?? 'year is invalid')
-  }
-
-  return result.data
+  return parseWithSchema(yearSchema, value, 'year is invalid')
 }
 
 export function parseWeek(value: number | undefined) {
-  const result = weekSchema.safeParse(value)
-  if (!result.success) {
-    const issue = result.error.issues[0]
-    throw new Error(issue?.message ?? 'week is invalid')
-  }
-
-  return result.data
+  return parseWithSchema(weekSchema, value, 'week is invalid')
 }
 
 export function parseWeekReportInputObject(value: unknown): WeekReportInput {
-  const result = weekReportInputSchema.safeParse(value)
-  if (!result.success) {
-    const issue = result.error.issues[0]
-    throw new Error(issue?.message ?? 'week report input is invalid')
-  }
-
-  return toWeekReportInput(result.data)
+  return toWeekReportInput(
+    parseWithSchema(
+      weekReportInputSchema,
+      value,
+      'week report input is invalid',
+    ),
+  )
 }

@@ -17,9 +17,9 @@ import {
 } from '@/app/week-report-input'
 import { startMcpHttpServer } from '@/mcp/http'
 import { startMcpStdioServer } from '@/mcp/stdio'
-import { APP_BIN_NAME, APP_VERSION } from '@/shared/config/app'
+import { APP_NAME, APP_VERSION } from '@/shared/config/app'
 import { loadWeekReportInputFile, mergeWeekReportInput } from './input'
-import { printJson, printSuccess, runCommand } from './output'
+import { printJson, runCommand } from './output'
 
 interface WeekReportCommandOptions {
   input?: string
@@ -35,7 +35,18 @@ interface WeekReportCommandOptions {
 interface McpHttpCommandOptions {
   host: string
   port: number
-  path: string
+}
+
+function wrapArgumentParser<T>(parser: (value: string) => T) {
+  return (value: string) => {
+    try {
+      return parser(value)
+    } catch (error) {
+      throw new InvalidArgumentError(
+        error instanceof Error ? error.message : String(error),
+      )
+    }
+  }
 }
 
 function parseInteger(value: string, label: string) {
@@ -47,25 +58,13 @@ function parseInteger(value: string, label: string) {
   return parsed
 }
 
-function parseYearOption(value: string) {
-  try {
-    return parseYear(parseInteger(value, 'year'))
-  } catch (error) {
-    throw new InvalidArgumentError(
-      error instanceof Error ? error.message : String(error),
-    )
-  }
-}
+const parseYearOption = wrapArgumentParser((value: string) =>
+  parseYear(parseInteger(value, 'year')),
+)
 
-function parseWeekOption(value: string) {
-  try {
-    return parseWeek(parseInteger(value, 'week'))
-  } catch (error) {
-    throw new InvalidArgumentError(
-      error instanceof Error ? error.message : String(error),
-    )
-  }
-}
+const parseWeekOption = wrapArgumentParser((value: string) =>
+  parseWeek(parseInteger(value, 'week')),
+)
 
 function parsePositiveInteger(value: string, label: string) {
   const parsed = parseInteger(value, label)
@@ -76,15 +75,9 @@ function parsePositiveInteger(value: string, label: string) {
   return parsed
 }
 
-function parseScheduleJsonOption(value: string | undefined) {
-  try {
-    return parseSchedulesJson(value)
-  } catch (error) {
-    throw new InvalidArgumentError(
-      error instanceof Error ? error.message : String(error),
-    )
-  }
-}
+const parseScheduleJsonOption = wrapArgumentParser((value: string) =>
+  parseSchedulesJson(value),
+)
 
 async function buildWeekReportInputFromOptions(
   options: WeekReportCommandOptions,
@@ -143,7 +136,7 @@ export function createCliProgram() {
   const program = new Command()
 
   program
-    .name(APP_BIN_NAME)
+    .name(APP_NAME)
     .description('CLI for EM2 automation with optional MCP mode')
     .version(APP_VERSION)
     .showHelpAfterError()
@@ -169,7 +162,7 @@ Examples:
     .action(() =>
       runCommand(async () => {
         const result = await loginToEm2()
-        printSuccess(`Logged in as ${result.username}`)
+        console.log(`Logged in as ${result.username}`)
       }),
     )
 
@@ -249,7 +242,7 @@ Examples:
         id,
         await buildWeekReportInputFromOptions(options),
       )
-      printSuccess(`Updated week report ${id}`)
+      console.log(`Updated week report ${id}`)
     }),
   )
 
@@ -259,7 +252,7 @@ Examples:
     .action((ids: string[]) =>
       runCommand(async () => {
         await deleteWeekReportEntries(ids)
-        printSuccess(`Deleted ${ids.length} week report(s)`)
+        console.log(`Deleted ${ids.length} week report(s)`)
       }),
     )
 
@@ -269,7 +262,7 @@ Examples:
     .action((ids: string[]) =>
       runCommand(async () => {
         await submitWeekReportEntries(ids)
-        printSuccess(`Submitted ${ids.length} week report(s)`)
+        console.log(`Submitted ${ids.length} week report(s)`)
       }),
     )
 
@@ -290,13 +283,11 @@ Examples:
       (value: string) => parsePositiveInteger(value, 'port'),
       3000,
     )
-    .option('--path <path>', 'HTTP endpoint path for MCP requests', '/mcp')
     .action((options: McpHttpCommandOptions) =>
       runCommand(() =>
         startMcpHttpServer({
           host: options.host,
           port: options.port,
-          path: options.path,
         }),
       ),
     )

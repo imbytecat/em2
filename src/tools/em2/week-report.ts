@@ -8,16 +8,18 @@ import {
   submitWeekReportEntries,
   updateWeekReportEntry,
 } from '@/app/operations'
-import { errorResult, textResult } from '@/app/result'
 import { dayScheduleSchema, toWeekReportInput } from '@/app/week-report-input'
+import {
+  jsonTextResult,
+  textResult,
+  unknownErrorResult,
+} from '@/shared/mcp/result'
 
 async function handleToolAction<T>(action: () => Promise<T>) {
   try {
     return await action()
   } catch (error) {
-    return errorResult(
-      `❌ ${error instanceof Error ? error.message : String(error)}`,
-    )
+    return unknownErrorResult(error)
   }
 }
 
@@ -40,9 +42,7 @@ export function registerWeekReportTools(server: McpServer) {
     },
     ({ page, limit }) =>
       handleToolAction(async () =>
-        textResult(
-          JSON.stringify(await listWeekReportSummaries(page, limit), null, 2),
-        ),
+        jsonTextResult(await listWeekReportSummaries(page, limit)),
       ),
   )
 
@@ -61,13 +61,7 @@ export function registerWeekReportTools(server: McpServer) {
     },
     ({ id, includeRows }) =>
       handleToolAction(async () =>
-        textResult(
-          JSON.stringify(
-            await getWeekReportDetailById(id, includeRows),
-            null,
-            2,
-          ),
-        ),
+        jsonTextResult(await getWeekReportDetailById(id, includeRows)),
       ),
   )
 

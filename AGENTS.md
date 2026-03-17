@@ -30,7 +30,7 @@ bun run dev:mcp
 bun run mcp
 
 # Run MCP HTTP mode once
-bun run mcp:http -- --host 127.0.0.1 --port 3000 --path /mcp
+bun run mcp:http -- --host 127.0.0.1 --port 3000
 
 # Show CLI help / inspect commands
 bun src/cli.ts
@@ -39,7 +39,7 @@ bun src/cli.ts
 bun src/cli.ts mcp stdio
 
 # Run MCP HTTP mode directly
-bun src/cli.ts mcp http --host 127.0.0.1 --port 3000 --path /mcp
+bun src/cli.ts mcp http --host 127.0.0.1 --port 3000
 
 # Build standalone binary
 bun run build

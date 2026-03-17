@@ -39,8 +39,6 @@ describe('MCP HTTP transport', () => {
         '127.0.0.1',
         '--port',
         String(port),
-        '--path',
-        '/mcp',
       ],
       cwd: process.cwd(),
       stderr: 'ignore',
