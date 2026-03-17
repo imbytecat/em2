@@ -1,3 +1,9 @@
+import {
+  getRecordProperty,
+  getStringProperty,
+  isRecord,
+} from '@/shared/types/object'
+
 export interface EM2ApiResponse {
   status?: string
   errorMessage?: string
@@ -58,12 +64,6 @@ export interface WeekReportAuditState {
   title?: string
 }
 
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === 'object'
-    ? (value as Record<string, unknown>)
-    : null
-}
-
 export function buildWeekReportListPayload(
   response: WeekReportListResponse,
   page: number,
@@ -101,7 +101,7 @@ export function buildWeekReportDetailPayload(
   const nextWeekRows = rows
     .filter((row) => row.type === 'next')
     .sort((left, right) => Number(left.dayOfWeek) - Number(right.dayOfWeek))
-  const detailRecord = asRecord(detail)
+  const detailRecord = isRecord(detail) ? detail : null
 
   if (detailRecord) {
     return {
@@ -127,10 +127,13 @@ export function buildWeekReportDetailPayload(
 }
 
 export function getWeekReportAuditState(detail: unknown): WeekReportAuditState {
-  const model = asRecord(asRecord(detail)?.model)
-  const auditor = asRecord(model?.auditor)
+  const detailRecord = isRecord(detail) ? detail : undefined
+  const model = detailRecord
+    ? getRecordProperty(detailRecord, 'model')
+    : undefined
+  const auditor = model ? getRecordProperty(model, 'auditor') : undefined
   return {
     audited: auditor?.audited === true,
-    title: typeof model?.title === 'string' ? model.title : undefined,
+    title: model ? getStringProperty(model, 'title') : undefined,
   }
 }

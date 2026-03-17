@@ -6,6 +6,12 @@ import {
   apiPutWithParams,
 } from '@/domains/em2/shared/request'
 import type { EM2Session } from '@/shared/types/em2'
+import {
+  getNumberProperty,
+  getRecordProperty,
+  getStringProperty,
+  isRecord,
+} from '@/shared/types/object'
 import type {
   EM2ApiResponse,
   WeekReportCreateResponse,
@@ -22,12 +28,67 @@ import {
   pickSchedulesFromRows,
 } from './domain'
 
+interface WeekReportRowsResponse {
+  rows?: WeekReportRow[]
+}
+
+interface LastWeekModelResponse {
+  model?: Record<string, unknown> | null
+}
+
+function parseWeekReportRowsResponse(value: unknown): WeekReportRowsResponse {
+  if (!isRecord(value)) {
+    return {}
+  }
+
+  const rows = value.rows
+  if (!Array.isArray(rows)) {
+    return {}
+  }
+
+  return { rows: rows.filter(isRecord) }
+}
+
+function parseLastWeekModelResponse(value: unknown): LastWeekModelResponse {
+  if (!isRecord(value)) {
+    return {}
+  }
+
+  const model = getRecordProperty(value, 'model')
+  return { model: model ?? null }
+}
+
+function requireWeekReportModel(value: unknown): Record<string, unknown> {
+  if (!isRecord(value)) {
+    throw new Error('周报详情格式异常')
+  }
+
+  const model = getRecordProperty(value, 'model')
+  if (!model) {
+    throw new Error('周报详情格式异常')
+  }
+
+  return model
+}
+
+function requireNumberField(
+  value: Record<string, unknown>,
+  key: string,
+): number {
+  const field = getNumberProperty(value, key)
+  if (field === undefined) {
+    throw new Error(`周报字段缺失或格式异常: ${key}`)
+  }
+
+  return field
+}
+
 export async function listWeekReports(
   session: EM2Session,
   page = 1,
   limit = 10,
 ): Promise<WeekReportListResponse> {
-  return apiJsonPost(session, '/week/report/query', {
+  return apiJsonPost<WeekReportListResponse>(session, '/week/report/query', {
     query: null,
     dateFilters: [
       {
@@ -43,11 +104,11 @@ export async function listWeekReports(
     page,
     start: (page - 1) * limit,
     limit,
-  }) as Promise<WeekReportListResponse>
+  })
 }
 
 export async function getWeekReport(session: EM2Session, id: string) {
-  return apiGet(session, `/week/report/${id}`)
+  return apiGet<unknown>(session, `/week/report/${id}`)
 }
 
 export async function getWeekReportRows(
@@ -67,24 +128,26 @@ async function queryWeekReportRowsByType(
   type: 'this' | 'next',
   limit = 50,
 ): Promise<WeekReportRow[]> {
-  const result = (await apiJsonPost(
-    session,
-    `/weekReportList/${reportId}/list/query`,
-    {
-      filterModel: [
-        {
-          field: 'type',
-          filters: [{ term: type, condition: 'EXACT' }],
-        },
-      ],
-      query: null,
-      gridtype: 'EXTJS',
-      pagination: true,
-      page: 1,
-      start: 0,
-      limit,
-    },
-  )) as { rows: WeekReportRow[] }
+  const result = parseWeekReportRowsResponse(
+    await apiJsonPost<unknown>(
+      session,
+      `/weekReportList/${reportId}/list/query`,
+      {
+        filterModel: [
+          {
+            field: 'type',
+            filters: [{ term: type, condition: 'EXACT' }],
+          },
+        ],
+        query: null,
+        gridtype: 'EXTJS',
+        pagination: true,
+        page: 1,
+        start: 0,
+        limit,
+      },
+    ),
+  )
   return result.rows ?? []
 }
 
@@ -94,15 +157,22 @@ async function getLastWeekModel(
   week: number,
   ownerId: string,
 ) {
-  return apiGet(
-    session,
-    `/week/report/getLastWeekModel/${year}/${week}/${ownerId}`,
+  return parseLastWeekModelResponse(
+    await apiGet<unknown>(
+      session,
+      `/week/report/getLastWeekModel/${year}/${week}/${ownerId}`,
+    ),
   )
 }
 
-async function getCurrentUser(session: EM2Session) {
+async function getCurrentUser(
+  session: EM2Session,
+): Promise<Record<string, unknown>> {
   if (session.cachedUser) return session.cachedUser
-  const user = await apiGet(session, '/user/currentuser')
+  const user = await apiGet<Record<string, unknown>>(
+    session,
+    '/user/currentuser',
+  )
   session.cachedUser = user
   return user
 }
@@ -124,13 +194,9 @@ export async function createWeekReport(
   const planEndDate = dateFromWeek(year, week + 1, 7)
 
   const owner = await getCurrentUser(session)
-  const ownerRecord =
-    owner && typeof owner === 'object' ? (owner as Record<string, unknown>) : {}
-  const ownerId = typeof ownerRecord.id === 'string' ? ownerRecord.id : ''
+  const ownerId = getStringProperty(owner, 'id') ?? ''
   const lastWeekModel = ownerId
-    ? ((await getLastWeekModel(session, year, week, ownerId)) as {
-        model?: Record<string, unknown> | null
-      })
+    ? await getLastWeekModel(session, year, week, ownerId)
     : null
   const thisWeekSchedules = normalizeSchedules(input.thisWeekSchedules)
   const shouldIncludeNextWeekRows = input.nextWeekSchedules !== undefined
@@ -196,11 +262,7 @@ export async function createWeekReport(
     },
   }
 
-  return apiJsonPost(
-    session,
-    '/week/report',
-    entity,
-  ) as Promise<WeekReportCreateResponse>
+  return apiJsonPost(session, '/week/report', entity)
 }
 
 export async function updateWeekReport(
@@ -208,13 +270,10 @@ export async function updateWeekReport(
   id: string,
   input: WeekReportInput,
 ): Promise<EM2ApiResponse> {
-  const existing = (await getWeekReport(session, id)) as {
-    model: Record<string, unknown>
-  }
-  const entity = existing.model
+  const entity = requireWeekReportModel(await getWeekReport(session, id))
 
-  const originalYear = entity.year as number
-  const originalWeek = entity.week as number
+  const originalYear = requireNumberField(entity, 'year')
+  const originalWeek = requireNumberField(entity, 'week')
   const targetYear = input.year ?? originalYear
   const targetWeek = input.week ?? originalWeek
   const yearChanged = targetYear !== originalYear
@@ -232,8 +291,8 @@ export async function updateWeekReport(
   if (input.projectProgress !== undefined)
     entity.projectProgress = input.projectProgress
 
-  const year = entity.year as number
-  const week = entity.week as number
+  const year = requireNumberField(entity, 'year')
+  const week = requireNumberField(entity, 'week')
   assertValidISOWeek(year, week)
   const nextMon = dateFromWeek(year, week + 1, 1)
   const plan = getISOYearWeek(nextMon)
@@ -273,22 +332,26 @@ export async function updateWeekReport(
     }
   }
 
-  return apiPut(session, '/week/report', id, entity) as Promise<EM2ApiResponse>
+  return apiPut<EM2ApiResponse>(session, '/week/report', id, entity)
 }
 
 export async function deleteWeekReport(
   session: EM2Session,
   ids: string[],
 ): Promise<EM2ApiResponse> {
-  return apiDelete(session, '/week/report', ids) as Promise<EM2ApiResponse>
+  return apiDelete<EM2ApiResponse>(session, '/week/report', ids)
 }
 
 export async function submitWeekReport(
   session: EM2Session,
   ids: string[],
 ): Promise<EM2ApiResponse> {
-  return apiPutWithParams(session, '/week/report/batch/audit/workflow', {
-    id: ids.join(','),
-    formCode: 'WeekReport',
-  }) as Promise<EM2ApiResponse>
+  return apiPutWithParams<EM2ApiResponse>(
+    session,
+    '/week/report/batch/audit/workflow',
+    {
+      id: ids.join(','),
+      formCode: 'WeekReport',
+    },
+  )
 }
