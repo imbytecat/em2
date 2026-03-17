@@ -1,5 +1,11 @@
 import { beforeEach, describe, expect, mock, test } from 'bun:test'
 import type { EM2Session } from '@/shared/types/em2'
+import {
+  getNumberProperty,
+  getRecordProperty,
+  getStringProperty,
+  isRecord,
+} from '@/shared/types/object'
 
 const apiDeleteMock = mock<
   (session: EM2Session, path: string, ids: string[]) => Promise<unknown>
@@ -63,6 +69,159 @@ function createSession(): EM2Session {
   }
 }
 
+interface RowStorePayload {
+  added: Array<Record<string, unknown>>
+  removed: Array<Record<string, unknown>>
+}
+
+interface CreatePayload {
+  year?: number
+  week?: number
+  title?: string
+  weekSummary?: string
+  weekReportListThisStoreRows: RowStorePayload
+  weekReportListNextStoreRows: RowStorePayload
+}
+
+interface UpdatePayload extends CreatePayload {
+  projectProgress?: string
+}
+
+function requireCall(call: unknown[] | undefined, message: string): unknown[] {
+  if (!call) {
+    throw new Error(message)
+  }
+
+  return call
+}
+
+function requireRecord(
+  value: unknown,
+  message: string,
+): Record<string, unknown> {
+  if (!isRecord(value)) {
+    throw new Error(message)
+  }
+
+  return value
+}
+
+function requireString(value: unknown, message: string): string {
+  if (typeof value !== 'string') {
+    throw new Error(message)
+  }
+
+  return value
+}
+
+function requireRowStorePayload(
+  value: unknown,
+  label: string,
+): RowStorePayload {
+  const store = requireRecord(value, `${label} is invalid`)
+  const added = store.added
+  const removed = store.removed
+
+  if (!Array.isArray(added) || !added.every(isRecord)) {
+    throw new Error(`${label}.added is invalid`)
+  }
+
+  if (!Array.isArray(removed) || !removed.every(isRecord)) {
+    throw new Error(`${label}.removed is invalid`)
+  }
+
+  return { added, removed }
+}
+
+function getCreatePayload(call: unknown[] | undefined): {
+  path: string
+  payload: CreatePayload
+} {
+  const resolvedCall = requireCall(call, 'apiJsonPost not called')
+  const path = requireString(resolvedCall[1], 'apiJsonPost path is invalid')
+  const payloadRecord = requireRecord(
+    resolvedCall[2],
+    'apiJsonPost payload is invalid',
+  )
+
+  return {
+    path,
+    payload: {
+      year: getNumberProperty(payloadRecord, 'year'),
+      week: getNumberProperty(payloadRecord, 'week'),
+      title: getStringProperty(payloadRecord, 'title'),
+      weekSummary: getStringProperty(payloadRecord, 'weekSummary'),
+      weekReportListThisStoreRows: requireRowStorePayload(
+        getRecordProperty(payloadRecord, 'weekReportListThisStoreRows'),
+        'weekReportListThisStoreRows',
+      ),
+      weekReportListNextStoreRows: requireRowStorePayload(
+        getRecordProperty(payloadRecord, 'weekReportListNextStoreRows'),
+        'weekReportListNextStoreRows',
+      ),
+    },
+  }
+}
+
+function getUpdatePayload(call: unknown[] | undefined): {
+  path: string
+  id: string
+  payload: UpdatePayload
+} {
+  const resolvedCall = requireCall(call, 'apiPut not called')
+  const path = requireString(resolvedCall[1], 'apiPut path is invalid')
+  const id = requireString(resolvedCall[2], 'apiPut id is invalid')
+  const payloadRecord = requireRecord(
+    resolvedCall[3],
+    'apiPut payload is invalid',
+  )
+
+  return {
+    path,
+    id,
+    payload: {
+      year: getNumberProperty(payloadRecord, 'year'),
+      week: getNumberProperty(payloadRecord, 'week'),
+      title: getStringProperty(payloadRecord, 'title'),
+      weekSummary: getStringProperty(payloadRecord, 'weekSummary'),
+      projectProgress: getStringProperty(payloadRecord, 'projectProgress'),
+      weekReportListThisStoreRows: requireRowStorePayload(
+        getRecordProperty(payloadRecord, 'weekReportListThisStoreRows'),
+        'weekReportListThisStoreRows',
+      ),
+      weekReportListNextStoreRows: requireRowStorePayload(
+        getRecordProperty(payloadRecord, 'weekReportListNextStoreRows'),
+        'weekReportListNextStoreRows',
+      ),
+    },
+  }
+}
+
+function getRowQueryType(data: unknown): string | undefined {
+  const payload = requireRecord(data, 'row query payload is invalid')
+  const filterModel = payload.filterModel
+  if (!Array.isArray(filterModel)) {
+    return undefined
+  }
+
+  const firstFilter = filterModel[0]
+  if (!isRecord(firstFilter)) {
+    return undefined
+  }
+
+  const filters = firstFilter.filters
+  if (!Array.isArray(filters)) {
+    return undefined
+  }
+
+  const firstTerm = filters[0]
+  return isRecord(firstTerm) ? getStringProperty(firstTerm, 'term') : undefined
+}
+
+function hasEmptySchedule(row: unknown): boolean {
+  return isRecord(row) && getStringProperty(row, 'schedule') === ''
+}
+
 beforeEach(() => {
   apiDeleteMock.mockClear()
   apiGetMock.mockClear()
@@ -72,14 +231,14 @@ beforeEach(() => {
 })
 
 describe('dateFromWeek', () => {
-  const cases = [
-    { input: [2026, 12, 1] as const, expected: '2026-03-16' },
-    { input: [2021, 1, 1] as const, expected: '2021-01-04' },
-    { input: [2022, 1, 1] as const, expected: '2022-01-03' },
-    { input: [2027, 1, 1] as const, expected: '2027-01-04' },
-    { input: [2024, 1, 1] as const, expected: '2024-01-01' },
-    { input: [2020, 53, 1] as const, expected: '2020-12-28' },
-    { input: [2026, 1, 7] as const, expected: '2026-01-04' },
+  const cases: Array<{ input: [number, number, number]; expected: string }> = [
+    { input: [2026, 12, 1], expected: '2026-03-16' },
+    { input: [2021, 1, 1], expected: '2021-01-04' },
+    { input: [2022, 1, 1], expected: '2022-01-03' },
+    { input: [2027, 1, 1], expected: '2027-01-04' },
+    { input: [2024, 1, 1], expected: '2024-01-01' },
+    { input: [2020, 53, 1], expected: '2020-12-28' },
+    { input: [2026, 1, 7], expected: '2026-01-04' },
   ]
 
   for (const { input, expected } of cases) {
@@ -147,18 +306,7 @@ describe('week report payloads', () => {
     })
 
     expect(apiJsonPostMock.mock.calls.length).toBe(1)
-    const call = apiJsonPostMock.mock.calls[0]
-    expect(call).toBeDefined()
-    if (!call) throw new Error('apiJsonPost not called')
-
-    const [_, path, payload] = call as [
-      EM2Session,
-      string,
-      {
-        weekReportListThisStoreRows: { added: Array<{ schedule: string }> }
-        weekReportListNextStoreRows: { added: Array<{ schedule: string }> }
-      },
-    ]
+    const { path, payload } = getCreatePayload(apiJsonPostMock.mock.calls[0])
     expect(path).toBe('/week/report')
     expect(payload.weekReportListThisStoreRows.added.length).toBe(7)
     expect(payload.weekReportListThisStoreRows.added[0]?.schedule).toBe(
@@ -189,10 +337,7 @@ describe('week report payloads', () => {
 
     apiJsonPostMock.mockImplementation(async (_s, path, data) => {
       if (path === '/weekReportList/r-last/list/query') {
-        const payload = data as {
-          filterModel?: Array<{ filters?: Array<{ term?: string }> }>
-        }
-        const type = payload.filterModel?.[0]?.filters?.[0]?.term
+        const type = getRowQueryType(data)
         if (type === 'next') {
           return {
             rows: [
@@ -218,14 +363,7 @@ describe('week report payloads', () => {
       '/weekReportList/r-last/list/query',
     )
 
-    const createCall = apiJsonPostMock.mock.calls[1]
-    expect(createCall).toBeDefined()
-    if (!createCall) throw new Error('create apiJsonPost not called')
-
-    const payload = createCall[2] as {
-      weekReportListThisStoreRows: { added: Array<{ schedule: string }> }
-      weekReportListNextStoreRows: { added: unknown[] }
-    }
+    const { payload } = getCreatePayload(apiJsonPostMock.mock.calls[1])
 
     expect(payload.weekReportListThisStoreRows.added).toHaveLength(7)
     expect(payload.weekReportListThisStoreRows.added[0]?.schedule).toBe(
@@ -258,14 +396,7 @@ describe('week report payloads', () => {
     })
 
     expect(apiJsonPostMock.mock.calls.length).toBe(1)
-    const [_, path, payload] = apiJsonPostMock.mock.calls[0] as [
-      EM2Session,
-      string,
-      {
-        weekReportListThisStoreRows: { added: Array<{ schedule: string }> }
-        weekReportListNextStoreRows: { added: unknown[] }
-      },
-    ]
+    const { path, payload } = getCreatePayload(apiJsonPostMock.mock.calls[0])
     expect(path).toBe('/week/report')
     expect(payload.weekReportListThisStoreRows.added).toHaveLength(7)
     expect(
@@ -290,10 +421,7 @@ describe('week report payloads', () => {
 
     apiJsonPostMock.mockImplementation(async (_s, path, data) => {
       if (path === '/weekReportList/r-last/list/query') {
-        const payload = data as {
-          filterModel?: Array<{ filters?: Array<{ term?: string }> }>
-        }
-        const type = payload.filterModel?.[0]?.filters?.[0]?.term
+        const type = getRowQueryType(data)
         if (type === 'next') {
           return {
             rows: [{ type: 'next', dayOfWeek: 1, schedule: '不应被继承' }],
@@ -311,13 +439,7 @@ describe('week report payloads', () => {
     })
 
     expect(apiJsonPostMock.mock.calls.length).toBe(1)
-    const createCall = apiJsonPostMock.mock.calls[0]
-    expect(createCall).toBeDefined()
-    if (!createCall) throw new Error('create apiJsonPost not called')
-
-    const payload = createCall[2] as {
-      weekReportListThisStoreRows: { added: Array<{ schedule: string }> }
-    }
+    const { payload } = getCreatePayload(apiJsonPostMock.mock.calls[0])
 
     expect(payload.weekReportListThisStoreRows.added).toHaveLength(7)
     expect(
@@ -343,13 +465,7 @@ describe('week report payloads', () => {
       return { id: 'u-1', name: 'tester' }
     })
     apiJsonPostMock.mockImplementation(async (_s, _path, data) => {
-      const payload = data as {
-        filterModel?: Array<{
-          field?: string
-          filters?: Array<{ term?: string }>
-        }>
-      }
-      const type = payload.filterModel?.[0]?.filters?.[0]?.term
+      const type = getRowQueryType(data)
       if (type === 'this') {
         return {
           rows: [
@@ -369,35 +485,17 @@ describe('week report payloads', () => {
     })
 
     expect(apiPutMock.mock.calls.length).toBe(1)
-    const call = apiPutMock.mock.calls[0]
-    expect(call).toBeDefined()
-    if (!call) throw new Error('apiPut not called')
-
-    const [__, putPath, id, payload] = call as [
-      EM2Session,
-      string,
-      string,
-      {
-        weekReportListThisStoreRows: {
-          added: unknown[]
-          removed: Array<{ id: string; type: string }>
-        }
-        weekReportListNextStoreRows: {
-          added: Array<{ schedule: string }>
-          removed: Array<{ id: string; type: string }>
-        }
-      },
-    ]
+    const {
+      path: putPath,
+      id,
+      payload,
+    } = getUpdatePayload(apiPutMock.mock.calls[0])
 
     expect(putPath).toBe('/week/report')
     expect(id).toBe('r-1')
     expect(payload.weekReportListThisStoreRows.added).toHaveLength(7)
     expect(
-      payload.weekReportListThisStoreRows.added.every((row) =>
-        typeof row === 'object' && row !== null
-          ? (row as { schedule?: string }).schedule === ''
-          : false,
-      ),
+      payload.weekReportListThisStoreRows.added.every(hasEmptySchedule),
     ).toBe(true)
     expect(payload.weekReportListThisStoreRows.removed).toEqual([
       { id: 'this-old-1', type: 'this' },
@@ -422,13 +520,7 @@ describe('week report payloads', () => {
       },
     })
     apiJsonPostMock.mockImplementation(async (_s, _path, data) => {
-      const payload = data as {
-        filterModel?: Array<{
-          field?: string
-          filters?: Array<{ term?: string }>
-        }>
-      }
-      const type = payload.filterModel?.[0]?.filters?.[0]?.term
+      const type = getRowQueryType(data)
       if (type === 'this') {
         return {
           rows: [
@@ -460,47 +552,7 @@ describe('week report payloads', () => {
     await updateWeekReport(session, 'r-2', { week: 13 })
 
     expect(apiPutMock.mock.calls.length).toBe(1)
-    const call = apiPutMock.mock.calls[0]
-    expect(call).toBeDefined()
-    if (!call) throw new Error('apiPut not called')
-
-    const payload = call[3] as {
-      title: string
-      weekReportListThisStoreRows: {
-        added: Array<{
-          type: string
-          dayOfWeek: number
-          schedule: string
-          date: string
-          datedate: string | number
-        }>
-        removed: Array<{
-          id: string
-          type: string
-          dayOfWeek: number
-          schedule: string
-          date: string
-          datedate: string | number
-        }>
-      }
-      weekReportListNextStoreRows: {
-        added: Array<{
-          type: string
-          dayOfWeek: number
-          schedule: string
-          date: string
-          datedate: string | number
-        }>
-        removed: Array<{
-          id: string
-          type: string
-          dayOfWeek: number
-          schedule: string
-          date: string
-          datedate: string | number
-        }>
-      }
-    }
+    const { payload } = getUpdatePayload(apiPutMock.mock.calls[0])
 
     expect(payload.title).toBe('2026年 - 第13周工作周报')
     expect(payload.weekReportListThisStoreRows.removed).toEqual([
@@ -560,15 +612,10 @@ describe('week report payloads', () => {
 
     expect(apiJsonPostMock.mock.calls.length).toBe(0)
     expect(apiPutMock.mock.calls.length).toBe(1)
-    const call = apiPutMock.mock.calls[0]
-    expect(call).toBeDefined()
-    if (!call) throw new Error('apiPut not called')
-
-    const payload = call[3] as {
-      weekSummary: string
-      weekReportListThisStoreRows?: unknown
-      weekReportListNextStoreRows?: unknown
-    }
+    const payload = requireRecord(
+      requireCall(apiPutMock.mock.calls[0], 'apiPut not called')[3],
+      'apiPut payload is invalid',
+    )
     expect(payload.weekSummary).toBe('新总结')
     expect(payload.weekReportListThisStoreRows).toBeUndefined()
     expect(payload.weekReportListNextStoreRows).toBeUndefined()
@@ -594,17 +641,7 @@ describe('week report payloads', () => {
     })
 
     expect(apiJsonPostMock.mock.calls.length).toBe(1)
-    const call = apiJsonPostMock.mock.calls[0]
-    expect(call).toBeDefined()
-    if (!call) throw new Error('apiJsonPost not called')
-
-    const payload = call[2] as {
-      year: number
-      week: number
-      title: string
-      weekReportListThisStoreRows: { added: Array<{ dayOfWeek: number }> }
-      weekReportListNextStoreRows: { added: Array<{ dayOfWeek: number }> }
-    }
+    const { payload } = getCreatePayload(apiJsonPostMock.mock.calls[0])
     expect(payload.year).toBe(next.year)
     expect(payload.week).toBe(next.week)
     expect(payload.title).toBe(`${next.year}年 - 第${next.week}周工作周报`)

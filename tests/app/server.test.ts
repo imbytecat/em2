@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { isRecord } from '@/shared/types/object'
 
 const originalEnv = { ...process.env }
 
@@ -21,11 +22,14 @@ describe('createServer', () => {
   test('registers all expected EM2 MCP tools', async () => {
     const { createServer } = await import('@/app/server')
 
-    const server = createServer() as unknown as {
-      _registeredTools: Record<string, unknown>
+    const server = createServer()
+    const registeredTools = Reflect.get(server, '_registeredTools')
+
+    if (!isRecord(registeredTools)) {
+      throw new Error('registered tools are unavailable')
     }
 
-    expect(Object.keys(server._registeredTools)).toEqual([
+    expect(Object.keys(registeredTools)).toEqual([
       'em2_login',
       'em2_week_report_list',
       'em2_week_report_get',
