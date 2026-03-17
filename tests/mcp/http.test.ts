@@ -27,7 +27,7 @@ async function waitFor(url: string, timeoutMs = 5000) {
 }
 
 describe('MCP HTTP transport', () => {
-  test('serves endpoint metadata and rejects missing sessions', async () => {
+  test('serves endpoint metadata and lets SDK reject missing sessions', async () => {
     const port = 3027
     const proc = Bun.spawn({
       cmd: [
@@ -60,11 +60,10 @@ describe('MCP HTTP transport', () => {
     const invalidSessionResponse = await fetch(`http://127.0.0.1:${port}/mcp`, {
       method: 'GET',
     })
-    expect(invalidSessionResponse.status).toBe(400)
+    expect(invalidSessionResponse.status).toBe(406)
     expect(await invalidSessionResponse.json()).toMatchObject({
       error: {
-        message:
-          'Missing MCP session header. Start with an initialize POST request.',
+        message: 'Not Acceptable: Client must accept text/event-stream',
       },
       id: null,
       jsonrpc: '2.0',

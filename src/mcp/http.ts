@@ -1,5 +1,4 @@
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
-import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js'
 import { createMcpServer } from '@/app/server'
 
 interface StartMcpHttpServerOptions {
@@ -14,21 +13,8 @@ interface McpHttpSession {
 
 type McpHttpSessions = Map<string, McpHttpSession>
 
-type JsonRpcErrorResponse = Response
-
 function normalizePath(path: string) {
   return path.startsWith('/') ? path : `/${path}`
-}
-
-function createJsonErrorResponse(status: number, message: string) {
-  return Response.json(
-    {
-      jsonrpc: '2.0',
-      error: { code: -32000, message },
-      id: null,
-    },
-    { status },
-  )
 }
 
 function createMetadataResponse(path: string) {
@@ -57,37 +43,6 @@ function createStopSignal() {
   }
 }
 
-async function parseInitializeBody(request: Request) {
-  let parsedBody: unknown
-
-  try {
-    parsedBody = await request.json()
-  } catch (error) {
-    return {
-      ok: false as const,
-      response: createJsonErrorResponse(
-        400,
-        `Invalid JSON body: ${error instanceof Error ? error.message : String(error)}`,
-      ),
-    }
-  }
-
-  if (!isInitializeRequest(parsedBody)) {
-    return {
-      ok: false as const,
-      response: createJsonErrorResponse(
-        400,
-        'First request must be an initialize request or include a valid MCP session header.',
-      ),
-    }
-  }
-
-  return {
-    ok: true as const,
-    parsedBody,
-  }
-}
-
 async function handleExistingSessionRequest(
   sessions: McpHttpSessions,
   sessionId: string,
@@ -95,7 +50,14 @@ async function handleExistingSessionRequest(
 ): Promise<Response> {
   const session = sessions.get(sessionId)
   if (!session) {
-    return createJsonErrorResponse(404, 'Unknown MCP session')
+    return Response.json(
+      {
+        jsonrpc: '2.0',
+        error: { code: -32001, message: 'Session not found' },
+        id: null,
+      },
+      { status: 404 },
+    )
   }
 
   return session.transport.handleRequest(request)
@@ -124,27 +86,13 @@ function createSessionTransport(sessions: McpHttpSessions) {
 async function handleInitializeRequest(
   sessions: McpHttpSessions,
   request: Request,
-): Promise<Response | JsonRpcErrorResponse> {
-  if (request.method !== 'POST') {
-    return createJsonErrorResponse(
-      400,
-      'Missing MCP session header. Start with an initialize POST request.',
-    )
-  }
-
-  const initializeBody = await parseInitializeBody(request)
-  if (!initializeBody.ok) {
-    return initializeBody.response
-  }
-
+): Promise<Response> {
   const transport = createSessionTransport(sessions)
   const mcpServer = createMcpServer()
 
   await mcpServer.connect(transport)
 
-  return transport.handleRequest(request, {
-    parsedBody: initializeBody.parsedBody,
-  })
+  return transport.handleRequest(request)
 }
 
 export async function startMcpHttpServer(options: StartMcpHttpServerOptions) {
