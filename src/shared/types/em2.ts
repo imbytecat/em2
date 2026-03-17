@@ -3,5 +3,5 @@ export interface EM2Session {
   cookies: Map<string, string>
   loggedIn: boolean
   username?: string
-  cachedUser?: unknown
+  cachedUser?: Record<string, unknown>
 }

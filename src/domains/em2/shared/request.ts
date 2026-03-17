@@ -1,5 +1,6 @@
 import { createEM2Fetch } from '@/domains/em2/auth/http'
 import type { EM2Session } from '@/shared/types/em2'
+import { isRecord } from '@/shared/types/object'
 
 export class SessionExpiredError extends Error {
   constructor() {
@@ -10,11 +11,11 @@ export class SessionExpiredError extends Error {
 
 const AUTH_ERROR_CODE = '7001'
 
-async function requestWithAuth(
+async function requestWithAuth<T>(
   session: EM2Session,
   path: string,
   options?: Record<string, unknown>,
-): Promise<unknown> {
+): Promise<T> {
   const api = createEM2Fetch(session)
   const res = await api.raw(path, options)
 
@@ -26,31 +27,24 @@ async function requestWithAuth(
   if (data == null || data === '') {
     throw new SessionExpiredError()
   }
-  if (
-    typeof data === 'object' &&
-    'errorCode' in data &&
-    (data as Record<string, unknown>).errorCode === AUTH_ERROR_CODE
-  ) {
+  if (isRecord(data) && data.errorCode === AUTH_ERROR_CODE) {
     throw new SessionExpiredError()
   }
 
   return data
 }
 
-export async function apiGet(
-  session: EM2Session,
-  path: string,
-): Promise<unknown> {
+export async function apiGet<T>(session: EM2Session, path: string): Promise<T> {
   return requestWithAuth(session, path, {
     headers: { Accept: 'application/json' },
   })
 }
 
-export async function apiPost(
+export async function apiPost<T>(
   session: EM2Session,
   path: string,
   data: Record<string, string>,
-): Promise<unknown> {
+): Promise<T> {
   return requestWithAuth(session, path, {
     method: 'POST',
     headers: {
@@ -61,11 +55,11 @@ export async function apiPost(
   })
 }
 
-export async function apiJsonPost(
+export async function apiJsonPost<T>(
   session: EM2Session,
   path: string,
   data: unknown,
-): Promise<unknown> {
+): Promise<T> {
   return requestWithAuth(session, path, {
     method: 'POST',
     headers: {
@@ -76,12 +70,12 @@ export async function apiJsonPost(
   })
 }
 
-export async function apiPut(
+export async function apiPut<T>(
   session: EM2Session,
   path: string,
   id: string,
   data: unknown,
-): Promise<unknown> {
+): Promise<T> {
   return requestWithAuth(session, `${path}/${id}`, {
     method: 'PUT',
     headers: {
@@ -92,11 +86,11 @@ export async function apiPut(
   })
 }
 
-export async function apiPutWithParams(
+export async function apiPutWithParams<T>(
   session: EM2Session,
   path: string,
   params: Record<string, string>,
-): Promise<unknown> {
+): Promise<T> {
   return requestWithAuth(session, path, {
     method: 'PUT',
     headers: { Accept: 'application/json' },
@@ -104,11 +98,11 @@ export async function apiPutWithParams(
   })
 }
 
-export async function apiDelete(
+export async function apiDelete<T>(
   session: EM2Session,
   path: string,
   ids: string[],
-): Promise<unknown> {
+): Promise<T> {
   return requestWithAuth(session, `${path}/${ids.join(',')}`, {
     method: 'DELETE',
     headers: { Accept: 'application/json' },
