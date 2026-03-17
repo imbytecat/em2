@@ -89,7 +89,7 @@ export async function apiPut<T>(
 export async function apiPutWithParams<T>(
   session: EM2Session,
   path: string,
-  params: Record<string, string>,
+  params: Record<string, string | string[]>,
 ): Promise<T> {
   return requestWithAuth(session, path, {
     method: 'PUT',
@@ -101,10 +101,16 @@ export async function apiPutWithParams<T>(
 export async function apiDelete<T>(
   session: EM2Session,
   path: string,
-  ids: string[],
+  params: Record<string, string | string[]>,
+  data: unknown = {},
 ): Promise<T> {
-  return requestWithAuth(session, `${path}/${ids.join(',')}`, {
+  return requestWithAuth(session, path, {
     method: 'DELETE',
-    headers: { Accept: 'application/json' },
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'text/plain;charset=UTF-8',
+    },
+    query: params,
+    body: JSON.stringify(data),
   })
 }

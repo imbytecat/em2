@@ -57,6 +57,7 @@ export interface WeekReportDayRow {
   datedate: string
   date: string
   schedule: string
+  execution?: string
 }
 
 export interface WeekReportInput {
@@ -85,6 +86,19 @@ export function normalizeSchedules(
 export function pickSchedulesFromRows(
   rows: Array<Record<string, unknown>>,
 ): Record<number, string> {
+  return pickRowTextsFromRows(rows, 'schedule')
+}
+
+export function pickExecutionsFromRows(
+  rows: Array<Record<string, unknown>>,
+): Record<number, string> {
+  return pickRowTextsFromRows(rows, 'execution')
+}
+
+function pickRowTextsFromRows(
+  rows: Array<Record<string, unknown>>,
+  field: 'schedule' | 'execution',
+): Record<number, string> {
   const schedules: Record<number, string> = {}
 
   for (const row of rows) {
@@ -100,7 +114,7 @@ export function pickSchedulesFromRows(
       continue
     }
 
-    const schedule = row.schedule
+    const schedule = row[field]
     if (typeof schedule === 'string') {
       schedules[dayOfWeek] = schedule
     }
@@ -114,6 +128,7 @@ export function buildDayRows(
   week: number,
   type: 'this' | 'next',
   schedules: Record<number, string>,
+  executions?: Record<number, string>,
 ): WeekReportDayRow[] {
   const dayNames = ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
   const actualWeek = type === 'next' ? week + 1 : week
@@ -129,6 +144,7 @@ export function buildDayRows(
       datedate: d.toISOString(),
       date: dateLabel,
       schedule,
+      ...(type === 'this' ? { execution: executions?.[dayOfWeek] ?? '' } : {}),
     })
   }
 

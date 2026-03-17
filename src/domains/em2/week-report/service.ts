@@ -18,13 +18,14 @@ import type {
   WeekReportListResponse,
   WeekReportRow,
 } from './contracts'
-import type { WeekReportInput } from './domain'
+import type { WeekReportDayRow, WeekReportInput } from './domain'
 import {
   assertValidISOWeek,
   buildDayRows,
   dateFromWeek,
   getISOYearWeek,
   normalizeSchedules,
+  pickExecutionsFromRows,
   pickSchedulesFromRows,
 } from './domain'
 
@@ -34,6 +35,11 @@ interface WeekReportRowsResponse {
 
 interface LastWeekModelResponse {
   model?: Record<string, unknown> | null
+}
+
+interface DailyRecordRememberPayload {
+  owner: { id: string }
+  visibleUsers: unknown[]
 }
 
 function parseWeekReportRowsResponse(value: unknown): WeekReportRowsResponse {
@@ -81,6 +87,58 @@ function requireNumberField(
   }
 
   return field
+}
+
+function getDayOfWeek(
+  row: WeekReportRow | WeekReportDayRow,
+): number | undefined {
+  const rawDay = row.dayOfWeek
+  const dayOfWeek =
+    typeof rawDay === 'number'
+      ? rawDay
+      : typeof rawDay === 'string'
+        ? Number(rawDay)
+        : NaN
+
+  if (!Number.isInteger(dayOfWeek) || dayOfWeek < 1 || dayOfWeek > 7) {
+    return undefined
+  }
+
+  return dayOfWeek
+}
+
+function buildUpdatedRowStore(
+  existingRows: WeekReportRow[],
+  nextRows: WeekReportDayRow[],
+) {
+  const existingByDay = new Map<number, WeekReportRow>()
+  for (const row of existingRows) {
+    const dayOfWeek = getDayOfWeek(row)
+    if (dayOfWeek !== undefined) {
+      existingByDay.set(dayOfWeek, row)
+    }
+  }
+
+  const added: WeekReportRow[] = []
+  const updated: WeekReportRow[] = []
+
+  for (const row of nextRows) {
+    const dayOfWeek = getDayOfWeek(row)
+    const existingRow =
+      dayOfWeek !== undefined ? existingByDay.get(dayOfWeek) : undefined
+    if (existingRow) {
+      updated.push({ ...existingRow, ...row })
+      continue
+    }
+
+    added.push({ ...row })
+  }
+
+  return {
+    added,
+    updated,
+    removed: [],
+  }
 }
 
 export async function listWeekReports(
@@ -177,6 +235,21 @@ async function getCurrentUser(
   return user
 }
 
+async function updateDailyRecordRemember(
+  session: EM2Session,
+  payload: DailyRecordRememberPayload,
+) {
+  const result = await apiJsonPost<EM2ApiResponse>(
+    session,
+    '/daily/record/rember/updateOrSave',
+    payload,
+  )
+
+  if (result.status && result.status !== 'success') {
+    throw new Error(`同步日程记忆失败: ${result.errorMessage ?? '未知错误'}`)
+  }
+}
+
 export async function createWeekReport(
   session: EM2Session,
   input: WeekReportInput,
@@ -198,7 +271,7 @@ export async function createWeekReport(
   const lastWeekModel = ownerId
     ? await getLastWeekModel(session, year, week, ownerId)
     : null
-  const thisWeekSchedules = normalizeSchedules(input.thisWeekSchedules)
+  const thisWeekExecutions = normalizeSchedules(input.thisWeekSchedules)
   const shouldIncludeNextWeekRows = input.nextWeekSchedules !== undefined
   const nextWeekSchedules = shouldIncludeNextWeekRows
     ? normalizeSchedules(input.nextWeekSchedules)
@@ -214,9 +287,7 @@ export async function createWeekReport(
       ? lastWeekModel.model.id
       : ''
   const inheritedThisWeekSchedules =
-    input.inheritLastWeekPlan === true &&
-    input.thisWeekSchedules === undefined &&
-    lastWeekReportId
+    input.inheritLastWeekPlan === true && lastWeekReportId
       ? pickSchedulesFromRows(
           await queryWeekReportRowsByType(
             session,
@@ -226,10 +297,6 @@ export async function createWeekReport(
           ),
         )
       : {}
-  const effectiveThisWeekSchedules =
-    input.thisWeekSchedules === undefined
-      ? inheritedThisWeekSchedules
-      : thisWeekSchedules
 
   const entity: Record<string, unknown> = {
     ...templateEntity,
@@ -249,7 +316,13 @@ export async function createWeekReport(
     weekSummary: input.weekSummary ?? '',
     projectProgress: input.projectProgress ?? '',
     weekReportListThisStoreRows: {
-      added: buildDayRows(year, week, 'this', effectiveThisWeekSchedules),
+      added: buildDayRows(
+        year,
+        week,
+        'this',
+        inheritedThisWeekSchedules,
+        thisWeekExecutions,
+      ),
       updated: [],
       removed: [],
     },
@@ -262,7 +335,20 @@ export async function createWeekReport(
     },
   }
 
-  return apiJsonPost(session, '/week/report', entity)
+  const result = await apiJsonPost<WeekReportCreateResponse>(
+    session,
+    '/week/report',
+    entity,
+  )
+
+  if (result.status === 'success' && ownerId) {
+    await updateDailyRecordRemember(session, {
+      owner: { id: ownerId },
+      visibleUsers: [],
+    })
+  }
+
+  return result
 }
 
 export async function updateWeekReport(
@@ -305,19 +391,22 @@ export async function updateWeekReport(
   entity.planEndDate = dateFromWeek(year, week + 1, 7).toISOString()
   entity.title = `${year}年 - 第${week}周工作周报`
 
+  const owner = getRecordProperty(entity, 'owner')
+  const ownerId = owner ? (getStringProperty(owner, 'id') ?? '') : ''
+
   const oldThisRows = existingRows.filter((r) => r.type === 'this')
   const oldNextRows = existingRows.filter((r) => r.type === 'next')
 
   if (input.thisWeekSchedules !== undefined || weekOrYearChanged) {
-    const thisWeekSchedules =
+    const thisWeekSchedules = pickSchedulesFromRows(oldThisRows)
+    const thisWeekExecutions =
       input.thisWeekSchedules !== undefined
         ? normalizeSchedules(input.thisWeekSchedules)
-        : pickSchedulesFromRows(oldThisRows)
-    entity.weekReportListThisStoreRows = {
-      added: buildDayRows(year, week, 'this', thisWeekSchedules),
-      updated: [],
-      removed: oldThisRows,
-    }
+        : pickExecutionsFromRows(oldThisRows)
+    entity.weekReportListThisStoreRows = buildUpdatedRowStore(
+      oldThisRows,
+      buildDayRows(year, week, 'this', thisWeekSchedules, thisWeekExecutions),
+    )
   }
 
   if (input.nextWeekSchedules !== undefined || weekOrYearChanged) {
@@ -325,21 +414,39 @@ export async function updateWeekReport(
       input.nextWeekSchedules !== undefined
         ? normalizeSchedules(input.nextWeekSchedules)
         : pickSchedulesFromRows(oldNextRows)
-    entity.weekReportListNextStoreRows = {
-      added: buildDayRows(year, week, 'next', nextWeekSchedules),
-      updated: [],
-      removed: oldNextRows,
-    }
+    entity.weekReportListNextStoreRows = buildUpdatedRowStore(
+      oldNextRows,
+      buildDayRows(year, week, 'next', nextWeekSchedules),
+    )
   }
 
-  return apiPut<EM2ApiResponse>(session, '/week/report', id, entity)
+  const result = await apiPut<EM2ApiResponse>(
+    session,
+    '/week/report',
+    id,
+    entity,
+  )
+
+  if (result.status === 'success' && ownerId) {
+    await updateDailyRecordRemember(session, {
+      owner: { id: ownerId },
+      visibleUsers: [],
+    })
+  }
+
+  return result
 }
 
 export async function deleteWeekReport(
   session: EM2Session,
   ids: string[],
 ): Promise<EM2ApiResponse> {
-  return apiDelete<EM2ApiResponse>(session, '/week/report', ids)
+  return apiDelete<EM2ApiResponse>(
+    session,
+    '/week/report/deleteMany',
+    { id: ids },
+    {},
+  )
 }
 
 export async function submitWeekReport(
