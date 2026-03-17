@@ -1,8 +1,6 @@
 #!/usr/bin/env bun
-import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
-import { createServer } from '@/app/server'
+import { createCliProgram } from '@/cli/program'
 
-const server = createServer()
-const transport = new StdioServerTransport()
+const program = createCliProgram()
 
-await server.connect(transport)
+await program.parseAsync(Bun.argv)

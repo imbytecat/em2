@@ -1,14 +1,17 @@
 {
-  "name": "auto-em2",
+  "name": "em2-cli",
   "version": "0.1.0",
   "type": "module",
   "private": true,
   "bin": {
-    "auto-em2": "src/cli.ts"
+    "em2": "src/cli.ts"
   },
   "scripts": {
-    "dev": "bun run --watch src/cli.ts",
-    "build": "bun build --compile src/cli.ts --outfile dist/auto-em2",
+    "cli": "bun src/cli.ts",
+    "dev": "bun run dev:mcp",
+    "dev:mcp": "bun run --watch src/cli.ts mcp serve",
+    "mcp": "bun src/cli.ts mcp serve",
+    "build": "bun build --compile src/cli.ts --outfile dist/em2",
     "test": "bun test",
     "check": "biome check --write .",
     "typecheck": "tsc --noEmit"
@@ -24,6 +27,7 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.27.1",
     "@t3-oss/env-core": "^0.13.10",
+    "commander": "^13.1.0",
     "env-paths": "^4.0.0",
     "node-forge": "^1.3.3",
     "ofetch": "^1.5.1",

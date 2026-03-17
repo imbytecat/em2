@@ -1,8 +1,8 @@
 # AGENTS.md
 
 ## Project Overview
-auto-em2 is a Bun-based MCP server for EM2 automation.
-It handles encrypted login, captcha solving, session persistence, and EM2 week report APIs.
+em2-cli is a Bun-based CLI for EM2 automation.
+It supports direct CLI commands plus an MCP stdio mode, and handles encrypted login, captcha solving, session persistence, and EM2 week report APIs.
 
 ## Toolchain
 - Runtime manager: `mise` (`mise.toml` uses `bun = "latest"`)
@@ -17,11 +17,23 @@ Run from repo root:
 # Install deps
 bun install
 
-# Dev watch mode
+# Run the CLI directly
+bun run cli --help
+
+# Dev watch mode (MCP stdio mode)
 bun run dev
 
-# Run server once (no watch)
+# Explicit MCP watch mode
+bun run dev:mcp
+
+# Run MCP stdio mode once (no watch)
+bun run mcp
+
+# Show CLI help / inspect commands
 bun src/cli.ts
+
+# Run MCP stdio mode directly
+bun src/cli.ts mcp serve
 
 # Build standalone binary
 bun run build
@@ -53,10 +65,18 @@ Important:
 ```text
 src/
   cli.ts
+  cli/
+    input.ts
+    output.ts
+    program.ts
   app/
+    operations.ts
     result.ts
     server.ts
     session.ts
+    week-report-input.ts
+  mcp/
+    stdio.ts
   domains/
     em2/
       auth/
@@ -77,11 +97,17 @@ src/
       result.ts
     types/
       em2.ts
+      object.ts
   tools/
     em2/
       login.ts
       week-report.ts
 tests/
+  app/
+    server.test.ts
+    week-report-input.test.ts
+  cli/
+    program.test.ts
   em2/
     auth/
       crypto.test.ts
@@ -143,11 +169,13 @@ tests/
 - Use `.raw()` when status/headers are required.
 
 ### MCP Server Patterns
-- `src/cli.ts` uses `StdioServerTransport`; keep this unless transport is intentionally changed.
+- `src/cli.ts` is the CLI bootstrap entrypoint; the command tree lives under `src/cli/`.
+- `em2` uses a nested command tree (`auth ...`, `week-report ...`, `mcp serve`).
+- `src/mcp/stdio.ts` owns `StdioServerTransport`; keep stdio-specific wiring there unless transport is intentionally changed.
 - `src/app/server.ts` should stay a thin MCP assembly layer.
 - New tools should:
   - validate input with `zod`
-  - use `withSession(...)` for auth-protected calls
+  - call shared application operations for auth-protected flows
   - return `textResult(...)` / `errorResult(...)`
 
 ## Testing Guidance

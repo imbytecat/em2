@@ -1,13 +1,13 @@
 import { autoLogin } from '@/domains/em2/auth/client'
 import { loadSession } from '@/domains/em2/auth/session-store'
 import { SessionExpiredError } from '@/domains/em2/shared/request'
-import { env } from '@/shared/config/runtime'
 import type { EM2Session } from '@/shared/types/em2'
 
 let currentSession: EM2Session | null = loadSession()
 
 async function forceLogin(): Promise<EM2Session> {
   currentSession = null
+  const { env } = await import('@/shared/config/runtime')
   const result = await autoLogin(
     env.EM2_BASE_URL,
     env.EM2_USERNAME,
