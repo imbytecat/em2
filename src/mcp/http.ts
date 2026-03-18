@@ -2,7 +2,6 @@ import { StreamableHTTPTransport } from '@hono/mcp'
 import { serve } from '@hono/node-server'
 import { Hono } from 'hono'
 import { createMcpServer } from '@/app/server'
-import { APP_NAME } from '@/shared/config/app'
 
 interface StartMcpHttpServerOptions {
   host: string
@@ -14,15 +13,6 @@ export async function startMcpHttpServer(options: StartMcpHttpServerOptions) {
   const transport = new StreamableHTTPTransport()
 
   const app = new Hono()
-
-  app.get('/', (c) =>
-    c.json({
-      name: APP_NAME,
-      protocol: 'mcp',
-      transport: 'streamable-http',
-      endpoint: '/mcp',
-    }),
-  )
 
   app.all('/mcp', async (c) => {
     if (!mcpServer.isConnected()) {

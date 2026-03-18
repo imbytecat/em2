@@ -1,6 +1,6 @@
 {
   "name": "@imbytecat/em2",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "EM2 周报自动化 CLI & MCP Server",
   "keywords": [
     "em2",
@@ -22,8 +22,7 @@
     "build": "tsdown",
     "check": "biome check --write .",
     "cli": "bun src/cli.ts",
-    "dev": "bun run dev:mcp",
-    "dev:mcp": "bun run --watch src/cli.ts mcp stdio",
+    "dev": "bun run --watch src/cli.ts mcp http",
     "mcp": "bun src/cli.ts mcp stdio",
     "mcp:http": "bun src/cli.ts mcp http",
     "prepublishOnly": "bun run build",
