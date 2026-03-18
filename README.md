@@ -1,24 +1,26 @@
-# em2-cli
+# @imbytecat/em2
 
-`em2` 是一个基于 Bun 的 EM2 周报自动化 CLI 工具，支持可选的 MCP 模式。
+EM2 周报自动化 CLI & MCP Server。支持直接命令行操作，也可作为 MCP Server 供 AI 客户端（Claude Desktop、Cursor 等）调用。
 
-## 安装
+## 快速使用
 
-```bash
-bun install
-```
-
-构建独立二进制：
+无需安装，通过 `npx` / `bunx` 直接运行：
 
 ```bash
-bun run build
-./dist/em2 --help
+# MCP stdio 模式（Claude Desktop / Cursor 配置用）
+npx @imbytecat/em2 mcp stdio
+
+# MCP HTTP 模式
+npx @imbytecat/em2 mcp http --port 3000
+
+# 当 CLI 使用
+npx @imbytecat/em2 week-report list
 ```
 
 ## 环境变量
 
 ```bash
-EM2_BASE_URL=https://ittcwx.gass.ac.cn:28443
+EM2_BASE_URL=https://ittcwx.gass.ac.cn:28443   # 有默认值，可不设
 EM2_USERNAME=your-username
 EM2_PASSWORD=your-password
 CJY_USER=your-cjy-user
@@ -26,25 +28,47 @@ CJY_PASS=your-cjy-pass
 CJY_SOFTID=your-cjy-softid
 ```
 
-`EM2_BASE_URL` 有默认值，其余变量为登录所必需。
+## MCP 客户端配置
 
-## 常用命令
+### Claude Desktop / Cursor
+
+在配置文件中添加：
+
+```json
+{
+  "mcpServers": {
+    "em2": {
+      "command": "npx",
+      "args": ["-y", "@imbytecat/em2", "mcp", "stdio"],
+      "env": {
+        "EM2_USERNAME": "your-username",
+        "EM2_PASSWORD": "your-password",
+        "CJY_USER": "your-cjy-user",
+        "CJY_PASS": "your-cjy-pass",
+        "CJY_SOFTID": "your-cjy-softid"
+      }
+    }
+  }
+}
+```
+
+## CLI 命令
 
 ```bash
-em2 auth login                          # 登录
-em2 auth status                         # 查看会话状态
+em2 auth login                              # 登录
+em2 auth status                             # 查看会话状态
 
-em2 week-report list                    # 表格展示周报列表
-em2 week-report list --json             # JSON 格式输出（AI agent 友好）
-em2 week-report get <id>                # 查看周报详情（精简 JSON）
-em2 week-report get latest              # 查看最新一条周报
-em2 week-report create --input p.json   # 创建周报
+em2 week-report list                        # 表格展示周报列表
+em2 week-report list --json                 # JSON 格式输出（AI agent 友好）
+em2 week-report get <id>                    # 查看周报详情（精简 JSON）
+em2 week-report get latest                  # 查看最新一条周报
+em2 week-report create --input payload.json # 创建周报
 em2 week-report update <id> --input p.json  # 更新周报
-em2 week-report delete <id1> <id2>      # 删除周报
-em2 week-report submit <id1> <id2>      # 提交审核
+em2 week-report delete <id1> <id2>          # 删除周报
+em2 week-report submit <id1> <id2>          # 提交审核
 
-em2 mcp stdio                           # MCP stdio 模式
-em2 mcp http --host 127.0.0.1 --port 3000  # MCP HTTP 模式
+em2 mcp stdio                               # MCP stdio 模式
+em2 mcp http --host 127.0.0.1 --port 3000   # MCP HTTP 模式
 ```
 
 ## 数据格式（days）
@@ -105,16 +129,21 @@ ID                                标题                    周次      日期�
 }
 ```
 
-对比改进前（695 行 / 22KB 原始 EM2 响应）→ 改进后（~15 行 / <1KB 精简视图）。
-
-## 脚本
+## 本地开发
 
 ```bash
-bun run cli       # 直接运行 CLI
-bun run mcp       # MCP stdio 模式
-bun run mcp:http  # MCP HTTP 模式
-bun run build     # 构建 dist/em2
-bun run check     # Biome lint + format
-bun run typecheck # tsc --noEmit
-bun test          # 运行测试
+bun install        # 安装依赖
+
+bun run cli        # 直接运行 CLI（通过 Bun 执行源码）
+bun run mcp        # MCP stdio 模式
+bun run mcp:http   # MCP HTTP 模式
+bun run build      # tsdown 构建 → dist/cli.mjs
+bun run build:bin  # Bun 编译独立二进制 → dist/em2
+bun run check      # Biome lint + format
+bun run typecheck  # tsc --noEmit
+bun test           # 运行测试
 ```
+
+## License
+
+MIT
