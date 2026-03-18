@@ -23,9 +23,6 @@ npx @imbytecat/em2 week-report list
 EM2_BASE_URL=https://ittcwx.gass.ac.cn:28443   # 有默认值，可不设
 EM2_USERNAME=your-username
 EM2_PASSWORD=your-password
-CJY_USER=your-cjy-user
-CJY_PASS=your-cjy-pass
-CJY_SOFTID=your-cjy-softid
 ```
 
 ## MCP 客户端配置
@@ -42,10 +39,7 @@ CJY_SOFTID=your-cjy-softid
       "args": ["-y", "@imbytecat/em2", "mcp", "stdio"],
       "env": {
         "EM2_USERNAME": "your-username",
-        "EM2_PASSWORD": "your-password",
-        "CJY_USER": "your-cjy-user",
-        "CJY_PASS": "your-cjy-pass",
-        "CJY_SOFTID": "your-cjy-softid"
+        "EM2_PASSWORD": "your-password"
       }
     }
   }

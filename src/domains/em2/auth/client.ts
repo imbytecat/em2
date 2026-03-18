@@ -69,16 +69,13 @@ export async function autoLogin(
   baseUrl: string,
   username: string,
   password: string,
-  cjyUser: string,
-  cjyPass: string,
-  cjySoftid: string,
 ): Promise<LoginResult> {
   let lastError = ''
   for (let attempt = 1; attempt <= MAX_LOGIN_RETRIES; attempt++) {
     try {
       const session = await createSession(baseUrl)
       const imageBase64 = await getCaptcha(session)
-      const code = await solveCaptcha(imageBase64, cjyUser, cjyPass, cjySoftid)
+      const code = await solveCaptcha(imageBase64)
       const result = await login(session, username, password, code)
 
       if (result.success) return result

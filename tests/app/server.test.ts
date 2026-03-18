@@ -9,9 +9,6 @@ describe('createMcpServer', () => {
       ...originalEnv,
       EM2_USERNAME: 'user',
       EM2_PASSWORD: 'pass',
-      CJY_USER: 'cjy-user',
-      CJY_PASS: 'cjy-pass',
-      CJY_SOFTID: 'cjy-softid',
     }
   })
 

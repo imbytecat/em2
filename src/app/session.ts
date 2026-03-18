@@ -12,9 +12,6 @@ async function forceLogin(): Promise<EM2Session> {
     env.EM2_BASE_URL,
     env.EM2_USERNAME,
     env.EM2_PASSWORD,
-    env.CJY_USER,
-    env.CJY_PASS,
-    env.CJY_SOFTID,
   )
   if (!result.success || !result.session) {
     throw new Error(result.message)

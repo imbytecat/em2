@@ -5,11 +5,3 @@ export interface LoginResult {
   message: string
   session?: EM2Session
 }
-
-export interface ChaojiyingResult {
-  err_no: number
-  err_str: string
-  pic_id: string
-  pic_str: string
-  md5: string
-}
