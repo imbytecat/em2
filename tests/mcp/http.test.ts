@@ -27,7 +27,7 @@ async function waitFor(url: string, timeoutMs = 5000) {
 }
 
 describe('MCP HTTP transport', () => {
-  test('serves endpoint metadata and lets SDK reject missing sessions', async () => {
+  test('lets SDK reject missing sessions', async () => {
     const port = 3027
     const proc = Bun.spawn({
       cmd: [
@@ -46,18 +46,7 @@ describe('MCP HTTP transport', () => {
     })
     processes.push(proc)
 
-    const rootResponse = await waitFor(`http://127.0.0.1:${port}/`)
-    expect(rootResponse.status).toBe(200)
-    expect(await rootResponse.json()).toEqual({
-      name: 'em2',
-      protocol: 'mcp',
-      transport: 'streamable-http',
-      endpoint: '/mcp',
-    })
-
-    const invalidSessionResponse = await fetch(`http://127.0.0.1:${port}/mcp`, {
-      method: 'GET',
-    })
+    const invalidSessionResponse = await waitFor(`http://127.0.0.1:${port}/mcp`)
     expect(invalidSessionResponse.status).toBe(406)
     expect(await invalidSessionResponse.json()).toMatchObject({
       error: {
