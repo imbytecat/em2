@@ -1,11 +1,14 @@
-import { createWorker, PSM } from 'tesseract.js'
+import { createWorker, OEM, PSM } from 'tesseract.js'
+import { paths } from '@/shared/config/app'
 
 const CAPTCHA_LENGTH = 4
 
 export async function solveCaptcha(imageBase64: string): Promise<string> {
   const imageBuffer = Buffer.from(imageBase64, 'base64')
 
-  const worker = await createWorker('eng')
+  const worker = await createWorker('eng', OEM.DEFAULT, {
+    langPath: paths.cache,
+  })
 
   try {
     await worker.setParameters({

@@ -1,6 +1,3 @@
-# Tesseract.js OCR model data
-*.traineddata
-
 # Logs
 logs
 *.log
