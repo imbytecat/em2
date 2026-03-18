@@ -1,3 +1,4 @@
+import { Table } from 'console-table-printer'
 import type {
   CreateResultView,
   WeekReportDetailView,
@@ -16,66 +17,6 @@ export async function runCommand(action: () => Promise<void>) {
 
 export function printJson(value: unknown) {
   console.log(JSON.stringify(value, null, 2))
-}
-
-function displayWidth(str: string): number {
-  let width = 0
-  for (const char of str) {
-    const code = char.codePointAt(0) ?? 0
-    if (
-      (code >= 0x4e00 && code <= 0x9fff) ||
-      (code >= 0x3400 && code <= 0x4dbf) ||
-      (code >= 0x3000 && code <= 0x303f) ||
-      (code >= 0xff01 && code <= 0xff60) ||
-      (code >= 0xfe30 && code <= 0xfe4f) ||
-      (code >= 0x2e80 && code <= 0x2eff) ||
-      (code >= 0xf900 && code <= 0xfaff) ||
-      (code >= 0x20000 && code <= 0x2a6df)
-    ) {
-      width += 2
-    } else {
-      width += 1
-    }
-  }
-  return width
-}
-
-function padEnd(str: string, targetWidth: number): string {
-  const diff = targetWidth - displayWidth(str)
-  return diff > 0 ? str + ' '.repeat(diff) : str
-}
-
-interface Column {
-  key: string
-  header: string
-}
-
-function formatTable(
-  columns: Column[],
-  rows: Record<string, string>[],
-): string {
-  const widths = columns.map((col) => {
-    const headerW = displayWidth(col.header)
-    const maxDataW = rows.reduce(
-      (max, row) => Math.max(max, displayWidth(row[col.key] ?? '')),
-      0,
-    )
-    return Math.max(headerW, maxDataW)
-  })
-
-  const lines: string[] = []
-  lines.push(
-    columns.map((col, i) => padEnd(col.header, widths[i] ?? 0)).join('  '),
-  )
-  lines.push(widths.map((w) => '─'.repeat(w)).join('──'))
-  for (const row of rows) {
-    lines.push(
-      columns
-        .map((col, i) => padEnd(row[col.key] ?? '', widths[i] ?? 0))
-        .join('  '),
-    )
-  }
-  return lines.join('\n')
 }
 
 function shortDate(iso: string): string {
@@ -114,13 +55,13 @@ function itemToTableRow(item: WeekReportItemView): Record<string, string> {
   }
 }
 
-const listColumns: Column[] = [
-  { key: 'id', header: 'ID' },
-  { key: 'title', header: '标题' },
-  { key: 'week', header: '周次' },
-  { key: 'dateRange', header: '日期范围' },
-  { key: 'status', header: '状态' },
-  { key: 'updatedAt', header: '更新时间' },
+const listColumns = [
+  { name: 'id', title: 'ID', alignment: 'left' as const },
+  { name: 'title', title: '标题', alignment: 'left' as const },
+  { name: 'week', title: '周次', alignment: 'left' as const },
+  { name: 'dateRange', title: '日期范围', alignment: 'left' as const },
+  { name: 'status', title: '状态', alignment: 'left' as const },
+  { name: 'updatedAt', title: '更新时间', alignment: 'left' as const },
 ]
 
 export function printWeekReportList(view: WeekReportListView) {
@@ -131,7 +72,9 @@ export function printWeekReportList(view: WeekReportListView) {
     console.log('（空）')
     return
   }
-  console.log(formatTable(listColumns, view.items.map(itemToTableRow)))
+  const table = new Table({ columns: listColumns })
+  table.addRows(view.items.map(itemToTableRow))
+  table.printTable()
 }
 
 const dayNames: Record<string, string> = {
@@ -144,10 +87,10 @@ const dayNames: Record<string, string> = {
   '7': '周日',
 }
 
-const detailDayColumns: Column[] = [
-  { key: 'day', header: '星期' },
-  { key: 'schedule', header: '工作安排' },
-  { key: 'execution', header: '完成情况' },
+const detailDayColumns = [
+  { name: 'day', title: '星期', alignment: 'left' as const },
+  { name: 'schedule', title: '工作安排', alignment: 'left' as const },
+  { name: 'execution', title: '完成情况', alignment: 'left' as const },
 ]
 
 export function printWeekReportDetail(view: WeekReportDetailView) {
@@ -174,7 +117,9 @@ export function printWeekReportDetail(view: WeekReportDetailView) {
       execution: entry?.execution ?? '',
     }
   })
-  console.log(formatTable(detailDayColumns, rows))
+  const table = new Table({ columns: detailDayColumns })
+  table.addRows(rows)
+  table.printTable()
 }
 
 export function printCreateResult(view: CreateResultView) {
