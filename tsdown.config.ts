@@ -2,8 +2,6 @@ import { defineConfig } from 'tsdown'
 
 export default defineConfig({
   entry: ['src/cli.ts'],
-  format: ['esm'],
-  platform: 'node',
   target: 'node20',
   banner: {
     js: '#!/usr/bin/env node',
@@ -11,5 +9,4 @@ export default defineConfig({
   outputOptions: {
     codeSplitting: false,
   },
-  clean: true,
 })
