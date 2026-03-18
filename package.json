@@ -16,7 +16,6 @@
     "mcp": "bun src/cli.ts mcp stdio",
     "mcp:http": "bun src/cli.ts mcp http",
     "build": "tsdown",
-    "build:bin": "bun build --compile src/cli.ts --outfile dist/em2",
     "prepublishOnly": "bun run build",
     "test": "bun test",
     "check": "biome check --write .",

@@ -42,7 +42,6 @@ bun run mcp:http      # HTTP mode (Hono server)
 
 # Build
 bun run build         # tsdown → dist/cli.mjs (single file, Node.js compatible)
-bun run build:bin     # bun build --compile → dist/em2 (standalone binary)
 
 # Publish
 npm publish --access public   # @scope requires --access public

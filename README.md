@@ -138,7 +138,6 @@ bun run cli        # 直接运行 CLI（通过 Bun 执行源码）
 bun run mcp        # MCP stdio 模式
 bun run mcp:http   # MCP HTTP 模式
 bun run build      # tsdown 构建 → dist/cli.mjs
-bun run build:bin  # Bun 编译独立二进制 → dist/em2
 bun run check      # Biome lint + format
 bun run typecheck  # tsc --noEmit
 bun test           # 运行测试
