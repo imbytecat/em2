@@ -1,19 +1,22 @@
 # AGENTS.md
 
 ## Purpose
-Repo-specific operating guide for coding agents working in `em2-cli`.
+Repo-specific operating guide for coding agents working in this repository.
 
 ## Project Snapshot
-`em2-cli` is a Bun + TypeScript CLI for EM2 weekly report automation.
-It supports direct CLI usage plus MCP stdio/HTTP modes.
-The CLI and MCP expose identical functionality with the same data formats.
+`@imbytecat/em2` is a TypeScript CLI & MCP Server for EM2 weekly report automation.
+It supports direct CLI usage plus MCP stdio/HTTP modes. Published to npm as `@imbytecat/em2`.
+Development uses Bun; the npm package runs on any Node.js ≥ 18 runtime.
 
 ## Toolchain
-- Runtime: Bun (pinned via `mise.toml`)
+- Dev runtime: Bun (pinned via `mise.toml`)
+- Publish runtime: Node.js ≥ 18 (via `#!/usr/bin/env node`)
 - Language: TypeScript, `type: "module"`, strict mode
+- Bundler: tsdown (Rolldown-based), config in `tsdown.config.ts`
 - Formatter/linter: Biome (`biome check --write .`)
 - Typecheck: `tsc --noEmit`
 - Test runner: `bun:test`
+- MCP HTTP: Hono + `@hono/node-server` + `@hono/mcp`
 
 ## Commands
 ```bash
@@ -28,18 +31,21 @@ bun test                                          # all tests
 bun test tests/em2/week-report/service.test.ts    # single file
 bun test --test-name-pattern "base64"             # by name
 
-# CLI
+# CLI (dev — runs source directly via Bun)
 bun src/cli.ts auth login
 bun src/cli.ts week-report list
 bun src/cli.ts week-report create --input payload.json
-bun src/cli.ts week-report update <id> --input payload.json
 
-# MCP
+# MCP (dev)
 bun run mcp           # stdio mode
-bun run mcp:http      # HTTP mode
+bun run mcp:http      # HTTP mode (Hono server)
 
 # Build
-bun run build         # → dist/em2
+bun run build         # tsdown → dist/cli.mjs (single file, Node.js compatible)
+bun run build:bin     # bun build --compile → dist/em2 (standalone binary)
+
+# Publish
+npm publish --access public   # @scope requires --access public
 ```
 
 ## Verification Order
@@ -50,11 +56,13 @@ bun run build         # → dist/em2
 ## Repository Layout
 ```text
 src/
-  cli.ts               # Entrypoint — keep thin
+  cli.ts               # Entrypoint — keep thin (no shebang; tsdown injects it)
   cli/                  # Commander tree, CLI I/O
   app/                  # Session-aware operations bridging CLI/MCP → domains
     week-report-input.ts # External "days" format ↔ internal format conversion
-  mcp/                  # stdio/http transport wiring only
+  mcp/                  # Transport wiring only
+    stdio.ts            #   StdioServerTransport (MCP SDK)
+    http.ts             #   Hono + @hono/mcp StreamableHTTPTransport
   domains/em2/
     auth/               # Login, captcha, crypto, session, HTTP client
     week-report/        # EM2 API contracts, payload shaping, service logic
@@ -65,6 +73,7 @@ src/
     types/              # Type guards, EM2 session types
   tools/                # MCP tool registration — delegates to app operations
 tests/                  # bun:test suites mirroring source areas
+tsdown.config.ts        # Build config: ESM, node18, shebang, no code-splitting
 ```
 
 ## Data Format — "days" API
@@ -96,10 +105,6 @@ Key rules:
 ## Output Views
 All API responses pass through **view builders** in `contracts.ts` before reaching CLI/MCP.
 Raw EM2 responses (22KB+) are stripped to clean views (<1KB).
-
-- `buildListView()` → `WeekReportListView` (epoch→formatted date, audit→status string)
-- `buildDetailView()` → `WeekReportDetailView` (rows→days format, empty days filtered)
-- `buildCreateResultView()` → `CreateResultView` (id, title, year, week)
 - CLI `list` defaults to table output; `--json` for JSON. CLI `get` always JSON.
 - MCP tools always return JSON via `jsonTextResult()`.
 - `get` supports `"latest"` as ID to fetch the most recent report.
@@ -112,12 +117,12 @@ Raw EM2 responses (22KB+) are stripped to clean views (<1KB).
 - `src/tools/` — MCP tool registration; call app operations, don't own logic.
 - `src/domains/em2/week-report/service.ts` — EM2 API calls, row construction.
 - `src/domains/em2/week-report/domain.ts` — pure date/row helpers, no I/O.
-- `src/mcp/` — transport only (stdio/http).
+- `src/mcp/` — transport only (stdio/http). No business logic.
 
 ## Formatting and Imports
 Biome is authoritative. Run `bun run check` after changes.
-- Spaces, LF, single quotes, no semicolons.
-- `import type` for type-only imports.
+- Spaces (not tabs), LF, single quotes, no semicolons.
+- `import type` for type-only imports (enforced by `verbatimModuleSyntax`).
 - `@/...` aliases over relative paths (`@/app/...`, `@/domains/...`, `@/shared/...`).
 - External imports first, then internal alias imports (Biome auto-sorts).
 - No wildcard imports.
@@ -134,7 +139,7 @@ Biome is authoritative. Run `bun run check` after changes.
 - Keep domain-local types local unless reused across layers.
 
 ## Error Handling
-- Throw `Error` with actionable user-facing messages (e.g. `创建失败: ...`).
+- Throw `Error` with actionable user-facing messages.
 - Normalize: `error instanceof Error ? error.message : String(error)`.
 - MCP tools wrap via `handleToolAction` → `unknownErrorResult`.
 - Don't silently swallow failures.
@@ -143,12 +148,10 @@ Biome is authoritative. Run `bun run check` after changes.
 - Use `createEM2Fetch(session)` — never raw `fetch`.
 - Cookie handling is in request interceptors; don't bypass.
 - All authenticated work goes through app operations → domain services.
-- Content-Type for JSON POST/PUT: `application/json;charset=UTF-8`.
 
 ## MCP Tool Design
 - Validate inputs with Zod schemas.
 - Keep schemas minimal — only expose what users actually need.
-- `days` is the only content field; `weekSummary`/`projectProgress` hardcoded empty.
 - Include a JSON **调用示例** in the tool `description` so AI agents know the exact format.
 - Return results via `textResult()` / `jsonTextResult()` from `src/shared/mcp/result.ts`.
 
@@ -156,12 +159,18 @@ Biome is authoritative. Run `bun run check` after changes.
 - `bun:test`, files under `tests/**/*.test.ts`.
 - Keep tests deterministic — no live network calls in unit tests.
 - Use `mock.module(...)` to isolate dependencies.
-- E2E validation against real API: run CLI commands manually, not in unit tests.
 - When testing modules that read env at import time, set `process.env` before import.
 
 ## Environment
 - Env parsing in `src/shared/config/env.ts` — don't use `process.env` elsewhere.
 - `.env` has: `EM2_BASE_URL`, `EM2_USERNAME`, `EM2_PASSWORD`, `CJY_USER`, `CJY_PASS`, `CJY_SOFTID`.
+
+## Build & Publish Notes
+- tsdown bundles `src/cli.ts` → single `dist/cli.mjs` with `#!/usr/bin/env node` shebang.
+- All `node_modules` dependencies are externalized (npm installs them).
+- `files` in package.json limits the npm tarball to `dist/` only.
+- `prepublishOnly` runs `tsdown` automatically before `npm publish`.
+- No Bun-specific APIs in source (`process.argv` not `Bun.argv`, Hono not `Bun.serve()`).
 
 ## Common Pitfalls
 - `bun run check` rewrites files — don't assume it's read-only.
@@ -169,3 +178,4 @@ Biome is authoritative. Run `bun run check` after changes.
 - Don't bypass app/domain layers with one-off request code.
 - Don't expose internal EM2 field names (`thisWeekSchedules`) in user-facing APIs.
 - Don't add `weekSummary`/`projectProgress`/`nextWeekSchedules` back to MCP or CLI.
+- Don't add `#!/usr/bin/env node` to source files — tsdown injects it via `banner`.
