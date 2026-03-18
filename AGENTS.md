@@ -6,17 +6,18 @@ Repo-specific operating guide for coding agents working in this repository.
 ## Project Snapshot
 `@imbytecat/em2` is a TypeScript CLI & MCP Server for EM2 weekly report automation.
 It supports direct CLI usage plus MCP stdio/HTTP modes. Published to npm as `@imbytecat/em2`.
-Development uses Bun; the npm package runs on any Node.js ≥ 18 runtime.
+Development uses Bun; the npm package runs on any Node.js ≥ 20 runtime.
 
 ## Toolchain
 - Dev runtime: Bun (pinned via `mise.toml`)
-- Publish runtime: Node.js ≥ 18 (via `#!/usr/bin/env node`)
+- Publish runtime: Node.js ≥ 20 (via `#!/usr/bin/env node`)
 - Language: TypeScript, `type: "module"`, strict mode
 - Bundler: tsdown (Rolldown-based), config in `tsdown.config.ts`
 - Formatter/linter: Biome (`biome check --write .`)
 - Typecheck: `tsc --noEmit`
 - Test runner: `bun:test`
 - MCP HTTP: Hono + `@hono/node-server` + `@hono/mcp`
+- Captcha OCR: Tesseract.js (local, no paid services)
 
 ## Commands
 ```bash
@@ -37,8 +38,8 @@ bun src/cli.ts week-report list
 bun src/cli.ts week-report create --input payload.json
 
 # MCP (dev)
-bun run mcp           # stdio mode
-bun run mcp:http      # HTTP mode (Hono server)
+bun run dev           # HTTP mode with --watch
+bun run mcp:http      # HTTP mode (one-shot)
 
 # Build
 bun run build         # tsdown → dist/cli.mjs (single file, Node.js compatible)
@@ -63,11 +64,11 @@ src/
     stdio.ts            #   StdioServerTransport (MCP SDK)
     http.ts             #   Hono + @hono/mcp StreamableHTTPTransport
   domains/em2/
-    auth/               # Login, captcha, crypto, session, HTTP client
+    auth/               # Login, captcha (Tesseract.js OCR), crypto, session, HTTP client
     week-report/        # EM2 API contracts, payload shaping, service logic
     shared/             # Shared EM2 request helpers (ofetch-based)
   shared/
-    config/             # App constants, env bootstrap
+    config/             # App constants (incl. env-paths), env bootstrap
     mcp/                # MCP result helpers
     types/              # Type guards, EM2 session types
   tools/                # MCP tool registration — delegates to app operations
@@ -75,28 +76,24 @@ tests/                  # bun:test suites mirroring source areas
 tsdown.config.ts        # Build config: ESM, node18, shebang, no code-splitting
 ```
 
+## Captcha & OCR
+- Captcha is 4-digit numeric, recognized locally via Tesseract.js (no external paid services).
+- OCR model (`eng.traineddata`) auto-downloads from CDN on first run, cached via `env-paths` (`paths.cache`).
+- Must `mkdir(paths.cache, { recursive: true })` before `createWorker` — Tesseract.js silently skips caching if the directory doesn't exist.
+- Worker config: `OEM.DEFAULT`, `PSM.SINGLE_WORD`, whitelist `0123456789`.
+- Failed recognition (not exactly 4 digits) throws and triggers `autoLogin` retry (up to `MAX_LOGIN_RETRIES`).
+
 ## Data Format — "days" API
 CLI and MCP both use the same **per-day** format. Internal conversion to EM2's split format is handled by `daysInputToWeekReportInput()` in `src/app/week-report-input.ts`.
 
 External (what users/AI see):
 ```json
-{
-  "days": {
-    "1": {"schedule": "周一安排", "execution": "周一完成"},
-    "2": {"schedule": "周二安排", "execution": "周二完成"}
-  }
-}
+{ "days": { "1": {"schedule": "周一安排", "execution": "周一完成"} } }
 ```
-
 Internal (what EM2 API needs — never expose this):
 ```json
-{
-  "thisWeekSchedules": {"1": "周一安排", "2": "周二安排"},
-  "thisWeekExecutions": {"1": "周一完成", "2": "周二完成"}
-}
+{ "thisWeekSchedules": {"1": "周一安排"}, "thisWeekExecutions": {"1": "周一完成"} }
 ```
-
-Key rules:
 - `weekSummary` and `projectProgress` are always empty strings — don't expose them.
 - `nextWeekSchedules` and `inheritLastWeekPlan` are removed — don't add them back.
 - Days 1–7 all valid (Mon–Sun), not just weekdays.
@@ -161,8 +158,9 @@ Biome is authoritative. Run `bun run check` after changes.
 - When testing modules that read env at import time, set `process.env` before import.
 
 ## Environment
-- Env parsing in `src/shared/config/env.ts` — don't use `process.env` elsewhere.
-- `.env` has: `EM2_BASE_URL`, `EM2_USERNAME`, `EM2_PASSWORD`, `CJY_USER`, `CJY_PASS`, `CJY_SOFTID`.
+- Env parsing in `src/shared/config/env.ts` via `@t3-oss/env-core` — don't use `process.env` elsewhere.
+- `.env` variables: `EM2_BASE_URL` (has default), `EM2_USERNAME`, `EM2_PASSWORD`.
+- No external captcha service credentials needed — OCR is fully local.
 
 ## Build & Publish Notes
 - tsdown bundles `src/cli.ts` → single `dist/cli.mjs` with `#!/usr/bin/env node` shebang.

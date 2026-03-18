@@ -69,7 +69,7 @@ export function registerWeekReportTools(server: McpServer) {
   server.registerTool(
     'em2.week-report.create',
     {
-      description: `新增工作周报。按天填写每日工作安排和完成情况，周一到周日（1~7）均可填写。
+      description: `新增工作周报。按天填写每日工作安排和完成情况，周一到周日（1 到 7）均可填写。
 
 调用示例：
 {
@@ -93,7 +93,7 @@ export function registerWeekReportTools(server: McpServer) {
         days: z
           .record(z.string(), dayEntrySchema)
           .describe(
-            '每日工作内容。key 为 "1"~"7"（"1"=周一，"7"=周日），value 为 {schedule, execution}。',
+            '每日工作内容。key 为 "1" 到 "7"（"1"=周一，"7"=周日），value 为 {schedule, execution}。',
           ),
       },
     },
@@ -127,7 +127,7 @@ export function registerWeekReportTools(server: McpServer) {
           .record(z.string(), dayEntrySchema)
           .optional()
           .describe(
-            '每日工作内容（传入则整体覆盖）。key 为 "1"~"7"，value 为 {schedule, execution}。',
+            '每日工作内容（传入则整体覆盖）。key 为 "1" 到 "7"，value 为 {schedule, execution}。',
           ),
       },
     },
