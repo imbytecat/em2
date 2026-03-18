@@ -28,7 +28,7 @@ async function handleToolAction<T>(action: () => Promise<T>) {
 
 export function registerWeekReportTools(server: McpServer) {
   server.registerTool(
-    'em2.week-report.list',
+    'em2_week-report_list',
     {
       description:
         '查询周报列表。返回精简视图：id、标题、周次、日期范围、状态、更新时间。',
@@ -50,7 +50,7 @@ export function registerWeekReportTools(server: McpServer) {
   )
 
   server.registerTool(
-    'em2.week-report.get',
+    'em2_week-report_get',
     {
       description:
         '查询周报详情。返回精简视图，包含 days 格式的每日安排/完成情况。传 "latest" 获取最新一条。',
@@ -67,7 +67,7 @@ export function registerWeekReportTools(server: McpServer) {
   )
 
   server.registerTool(
-    'em2.week-report.create',
+    'em2_week-report_create',
     {
       description: `新增工作周报。按天填写每日工作安排和完成情况，周一到周日（1 到 7）均可填写。
 
@@ -109,7 +109,7 @@ export function registerWeekReportTools(server: McpServer) {
   )
 
   server.registerTool(
-    'em2.week-report.update',
+    'em2_week-report_update',
     {
       description: `编辑已有的工作周报（仅限未提交的）。传入 days 会整体覆盖每日数据。
 
@@ -142,7 +142,7 @@ export function registerWeekReportTools(server: McpServer) {
   )
 
   server.registerTool(
-    'em2.week-report.delete',
+    'em2_week-report_delete',
     {
       description: '删除工作周报。支持批量删除。',
       inputSchema: {
@@ -157,7 +157,7 @@ export function registerWeekReportTools(server: McpServer) {
   )
 
   server.registerTool(
-    'em2.week-report.submit',
+    'em2_week-report_submit',
     {
       description: '提交/审核工作周报。提交后进入已审核状态。支持批量提交。',
       inputSchema: {

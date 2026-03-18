@@ -27,13 +27,13 @@ describe('createMcpServer', () => {
     }
 
     expect(Object.keys(registeredTools)).toEqual([
-      'em2.auth.login',
-      'em2.week-report.list',
-      'em2.week-report.get',
-      'em2.week-report.create',
-      'em2.week-report.update',
-      'em2.week-report.delete',
-      'em2.week-report.submit',
+      'em2_auth_login',
+      'em2_week-report_list',
+      'em2_week-report_get',
+      'em2_week-report_create',
+      'em2_week-report_update',
+      'em2_week-report_delete',
+      'em2_week-report_submit',
     ])
   })
 })

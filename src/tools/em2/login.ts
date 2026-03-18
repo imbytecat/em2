@@ -4,7 +4,7 @@ import { textResult, unknownErrorResult } from '@/shared/mcp/result'
 
 export function registerEM2LoginTool(server: McpServer) {
   server.registerTool(
-    'em2.auth.login',
+    'em2_auth_login',
     {
       description:
         '登录 EM2 系统。自动处理验证码，无需手动输入。如果已有有效 session 则跳过登录。',
